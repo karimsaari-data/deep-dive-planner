@@ -228,6 +228,22 @@ const Header = () => {
                         {label}
                       </Link>
                     ))}
+                    {canTogglePreview && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMenuOpen(false);
+                          handleTogglePreview();
+                        }}
+                        className={cn(
+                          "flex min-h-11 items-center gap-3 rounded-md px-3 text-sm font-medium hover:bg-muted",
+                          isMemberPreview ? "bg-amber-500/15 text-amber-700" : "text-foreground"
+                        )}
+                      >
+                        {isMemberPreview ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                        {isMemberPreview ? "Repasser en vue encadrant" : "Simuler vue membre"}
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => {
