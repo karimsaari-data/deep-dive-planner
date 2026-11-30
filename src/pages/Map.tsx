@@ -74,6 +74,12 @@ const createLocationIcon = (hasPOSS: boolean) => {
   });
 };
 
+// Le popup se décale pour ne pas passer sous les boutons zoom (44 px) et calques
+const POPUP_PAN = {
+  autoPanPaddingTopLeft: L.point(64, 64),
+  autoPanPaddingBottomRight: L.point(64, 24),
+};
+
 const Map = () => {
   const mapRef = useRef<HTMLDivElement>(null);
   const mapContainerRef = useRef<HTMLDivElement>(null);
@@ -257,7 +263,7 @@ const Map = () => {
       </div>
     `;
 
-    const popup = L.popup({ closeOnClick: false })
+    const popup = L.popup({ closeOnClick: false, ...POPUP_PAN })
       .setContent(popupContent);
 
     tempMarkerRef.current.bindPopup(popup).openPopup();
@@ -453,7 +459,7 @@ const Map = () => {
           </div>
         `;
 
-        const popup = L.popup().setContent(popupContent);
+        const popup = L.popup({ ...POPUP_PAN }).setContent(popupContent);
         marker.bindPopup(popup);
 
         // Add event listeners for popup buttons
