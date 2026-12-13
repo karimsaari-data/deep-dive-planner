@@ -1,3 +1,4 @@
+import { formatBoardRole } from "@/lib/boardRole";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { FISH_LEVELS, getFishLevel } from "@/hooks/useTrombinoscope";
@@ -8,6 +9,7 @@ export interface PDFMember {
   last_name: string;
   avatar_url: string | null;
   board_role: string | null;
+  board_label?: string;
   is_encadrant: boolean;
   apnea_level: string | null;
 }
@@ -240,6 +242,12 @@ export const usePDFReportData = (year: number) => {
         .select("id, birth_date, gender, email, joined_at");
 
       if (membersDirError) throw membersDirError;
+
+      // Accord féminin des titres (bureau et encadrants partagent les mêmes objets)
+      const feminineIds = new Set((allMembersDir || []).filter((m) => m.gender === "Femme").map((m) => m.id));
+      allMembers.forEach((m) => {
+        if (m.board_role && feminineIds.has(m.id)) m.board_label = formatBoardRole(m.board_role, true);
+      });
 
       // Adhérents de la saison courante uniquement (membership_yearly_status)
       const { data: seasonStatuses, error: seasonError } = await supabase

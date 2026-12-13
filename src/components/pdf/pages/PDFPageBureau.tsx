@@ -126,7 +126,7 @@ export const PDFPageBureau = ({ members, pageNumber }: PDFPageBureauProps) => {
                   whiteSpace: "nowrap",
                 }}
               >
-                {member.board_role}
+                {member.board_label || member.board_role}
               </span>
             </div>
           ))}

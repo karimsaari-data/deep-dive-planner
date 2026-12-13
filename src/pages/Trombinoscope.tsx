@@ -1,3 +1,4 @@
+import { formatBoardRole } from "@/lib/boardRole";
 import { useMemo, useState } from "react";
 import Layout from "@/components/layout/Layout";
 import { useTrombinoscope, TrombiMember } from "@/hooks/useTrombinoscope";
@@ -114,7 +115,7 @@ const MemberCard = ({ member, showBoardRole = false, showTechnicalLevel = false,
       {/* Board role for bureau members */}
       {showBoardRole && member.board_role && (
         <Badge variant="default" className="mt-1 text-[10px] px-1.5 py-0">
-          {member.board_role}
+          {formatBoardRole(member.board_role, !!member.is_female)}
         </Badge>
       )}
 

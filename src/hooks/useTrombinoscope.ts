@@ -8,6 +8,7 @@ export interface TrombiMember {
   apnea_level: string | null;
   board_role: string | null;
   is_encadrant: boolean;
+  is_female?: boolean;
   email: string | null;
   phone: string | null;
   avatar_url: string | null;
@@ -159,6 +160,9 @@ export const useTrombinoscope = () => {
         ((licenseRows as { member_id: string; license_ok: boolean }[] | null) ?? []).map((r) => [r.member_id, r.license_ok])
       );
 
+      const { data: feminineRows } = await supabase.rpc("get_trombinoscope_feminine_board" as never);
+      const feminineIds = new Set(((feminineRows as { member_id: string }[] | null) ?? []).map((r) => r.member_id));
+
       // Map directly - avatar_url is now included in the RPC result
       const allMembers: TrombiMember[] = (members || []).map((m) => ({
         id: m.id,
@@ -166,6 +170,7 @@ export const useTrombinoscope = () => {
         last_name: m.last_name,
         apnea_level: m.apnea_level,
         board_role: m.board_role,
+        is_female: feminineIds.has(m.id),
         is_encadrant: m.is_encadrant ?? false,
         email: m.email || null,
         phone: m.phone || null,
