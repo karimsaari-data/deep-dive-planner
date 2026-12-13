@@ -150,7 +150,7 @@ export const PDFPageEncadrants = ({ members, pageNumber }: PDFPageEncadrantsProp
                     marginTop: "2px",
                   }}
                 >
-                  {member.board_role}
+                  {member.board_label || member.board_role}
                 </span>
               )}
             </div>

@@ -289,7 +289,7 @@ const slideBureau = async (pptx: PptxGenJS, members: PDFMember[]) => {
     card(slide, x, y, cw, ch);
     await addAvatar(slide, m, x + (cw - 0.95) / 2, y + 0.15, 0.95, C.navy, 22);
     slide.addText(formatFullName(m.first_name, m.last_name), { x, y: y + 1.12, w: cw, h: 0.35, align: "center", fontFace: FONT, fontSize: 14, bold: true, color: C.text });
-    slide.addText(m.board_role || "", { x, y: y + 1.45, w: cw, h: 0.3, align: "center", fontFace: FONT, fontSize: 11, color: C.orange, bold: true });
+    slide.addText(m.board_label || m.board_role || "", { x, y: y + 1.45, w: cw, h: 0.3, align: "center", fontFace: FONT, fontSize: 11, color: C.orange, bold: true });
   }
 };
 
@@ -312,7 +312,7 @@ const slideEncadrants = async (pptx: PptxGenJS, members: PDFMember[]) => {
         { text: m.first_name, options: { bold: true, fontSize: 11, color: C.text, breakLine: true } },
         { text: m.last_name, options: { fontSize: 10, color: C.grey, breakLine: true } },
         { text: m.apnea_level || "", options: { fontSize: 9, color: C.cyan, bold: true, breakLine: true } },
-        { text: m.board_role || "", options: { fontSize: 9, color: C.orange } },
+        { text: m.board_label || m.board_role || "", options: { fontSize: 9, color: C.orange } },
       ],
       { x: x + 0.05, y: y + 0.9, w: cw - 0.1, h: 1.0, align: "center", valign: "top", fontFace: FONT }
     );
