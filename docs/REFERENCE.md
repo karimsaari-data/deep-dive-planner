@@ -168,6 +168,11 @@ Synchronisation vers les tables `dim_*` / `fait_*` via triggers `SECURITY DEFINE
 
 > Schéma complet des colonnes → [`powerbi/database_schema.md`](../powerbi/database_schema.md)
 
+### Changement d'année
+
+- Compteur de sorties et niveau : année civile (`src/lib/outingsCount.ts`), remis à zéro le 1er janvier.
+- `NewYearDialog` : vœux, bilan personnel de l'année écoulée et explication de la remise à zéro. Affiché en janvier, une fois par membre et par appareil. Aperçu : `/?apercu=nouvelle-annee`.
+
 ### Sorties prestataire (`outings.is_external`)
 
 - Le créateur est « référent club (inscriptions) » : jamais encadrant, jamais inscrit d'office.

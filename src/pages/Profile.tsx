@@ -25,6 +25,7 @@ import { parseLicensePdf } from "@/lib/parseLicensePdf";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { formatFirstName, formatLastName } from "@/lib/formatName";
+import { fetchYearOutingsCount } from "@/lib/outingsCount";
 import FishLevelCard from "@/components/profile/FishLevelCard";
 import { format, differenceInCalendarDays } from "date-fns";
 import { fr } from "date-fns/locale";
@@ -219,51 +220,7 @@ const Profile = () => {
   // Fetch current year outing count for fish level
   const { data: outingsCounts, isFetched: outingsFetched } = useQuery({
     queryKey: ["profile-outings-count", user?.id],
-    queryFn: async () => {
-      if (!user) return { total: 0, external: 0 };
-      const year = new Date().getFullYear();
-      const startOfYear = `${year}-01-01T00:00:00`;
-      const endOfYear = `${year}-12-31T23:59:59`;
-      const nowIso = new Date().toISOString();
-
-      // Regular reservations
-      const { data: presences } = await supabase
-        .from("reservations")
-        .select("outing:outings!inner(date_time, is_external)")
-        .eq("user_id", user.id)
-        .eq("status", "confirmé")
-        .eq("is_present", true)
-        .gte("outing.date_time", startOfYear)
-        .lte("outing.date_time", endOfYear)
-        .lt("outing.date_time", nowIso);
-
-      // Historical participants matched by email
-      const email = user.email?.toLowerCase();
-      let histCount = 0;
-      if (email) {
-        const { data: memberRow } = await supabase
-          .from("club_members_directory")
-          .select("id")
-          .eq("email", email)
-          .maybeSingle();
-        if (memberRow) {
-          const { count } = await supabase
-            .from("historical_outing_participants")
-            .select("outing_id, outing:outings!inner(date_time)", { count: "exact", head: true })
-            .eq("member_id", memberRow.id)
-            .gte("outing.date_time", startOfYear)
-            .lte("outing.date_time", endOfYear)
-            .lt("outing.date_time", nowIso);
-          histCount = count || 0;
-        }
-      }
-
-      const rows = (presences ?? []) as unknown as { outing: { is_external: boolean } }[];
-      return {
-        total: rows.length + histCount,
-        external: rows.filter((r) => r.outing.is_external).length,
-      };
-    },
+    queryFn: () => fetchYearOutingsCount(user!, new Date().getFullYear()),
     enabled: !!user,
   });
   const outingsCount = outingsCounts?.total ?? 0;
