@@ -336,6 +336,7 @@ const EditOutingDialog = ({ outing }: EditOutingDialogProps) => {
                   canManageRates={canEditLink}
                   savedCost={externalValues.providerId === outing.provider_id ? providerCost : null}
                   maxParticipants={form.watch("max_participants")}
+                  outingDate={form.watch("date")}
                 />
               </div>
             )}

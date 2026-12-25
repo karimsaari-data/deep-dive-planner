@@ -7,7 +7,7 @@ import { z } from "zod";
  * elle est enregistrée avec chaque acceptation (reservations.external_terms_version).
  * Le même texte est repris dans les e-mails (supabase/functions/send-*).
  */
-export const EXTERNAL_TERMS_VERSION = "v1-2026-12";
+export const EXTERNAL_TERMS_VERSION = "v2-2026-12";
 
 export type PaymentStatus = "a_regler" | "regle" | "rembourse";
 
@@ -150,6 +150,29 @@ export const externalCancellationNotice = (
   return parts.join(" ");
 };
 
+export type InsuranceStatus = "missing" | "expired" | "soon" | "ok";
+
+/** Validité de la RC pro à une date donnée (aujourd'hui par défaut). « soon » : moins de 30 jours restants. */
+export const insuranceStatus = (expiry: string | null | undefined, on: Date = new Date()): InsuranceStatus => {
+  if (!expiry) return "missing";
+  if (expiry < toDateInput(on)) return "expired";
+  const limit = new Date(on);
+  limit.setDate(limit.getDate() + 30);
+  return expiry <= toDateInput(limit) ? "soon" : "ok";
+};
+
+/** Message à afficher si la RC pro ne couvre pas la sortie, sinon null. */
+export const insuranceWarning = (expiry: string | null | undefined, outingDate: Date = new Date()): string | null => {
+  const status = insuranceStatus(expiry, outingDate);
+  if (status === "missing") return "Assurance RC pro du prestataire non renseignée : demandez l'attestation avant la sortie.";
+  if (status === "expired") {
+    return expiry! < toDateInput(new Date())
+      ? `Assurance RC pro du prestataire expirée depuis le ${formatDateOnly(expiry!)}.`
+      : `Assurance RC pro du prestataire valable jusqu'au ${formatDateOnly(expiry!)} seulement, avant la date de la sortie.`;
+  }
+  return null;
+};
+
 /** Vignette carrée (JPEG en data URI) enregistrée dans la fiche du prestataire. */
 export const toPhotoThumbnail = async (file: File, size = 192): Promise<string> => {
   const bitmap = await createImageBitmap(file);
@@ -164,3 +187,9 @@ export const toPhotoThumbnail = async (file: File, size = 192): Promise<string> 
   bitmap.close();
   return canvas.toDataURL("image/jpeg", 0.8);
 };
+
+/** Filtre des listes de sorties : encadrées par le club ou confiées à un prestataire */
+export type OutingOrigin = "all" | "club" | "external";
+
+export const matchesOrigin = (outing: { is_external?: boolean | null }, origin: OutingOrigin): boolean =>
+  origin === "all" || (origin === "external") === !!outing.is_external;

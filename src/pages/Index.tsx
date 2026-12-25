@@ -3,6 +3,8 @@ import { Waves, Loader2, History, ExternalLink, Calendar } from "lucide-react";
 import Layout from "@/components/layout/Layout";
 import OutingCard from "@/components/outings/OutingCard";
 import OutingFilters from "@/components/outings/OutingFilters";
+import OutingOriginFilter from "@/components/outings/OutingOriginFilter";
+import { matchesOrigin, type OutingOrigin } from "@/lib/externalOuting";
 import HeroPhotoLink from "@/components/outings/HeroPhotoLink";
 import { useOutings, OutingType } from "@/hooks/useOutings";
 import { useAuth } from "@/contexts/AuthContext";
@@ -18,12 +20,16 @@ import ClubCalendarWidget from "@/components/calendar/ClubCalendarWidget";
 const Index = () => {
   // ── Tous les hooks en premier (règle des hooks React) ─────────────
   const [typeFilter, setTypeFilter] = useState<OutingType | null>(null);
+  const [originFilter, setOriginFilter] = useState<OutingOrigin>("all");
   const [showHistoricalForm, setShowHistoricalForm] = useState(false);
 
   const { user } = useAuth();
   const { isAdmin, isOrganizer } = useUserRole();
   const { data: isEncadrantFromDirectory } = useIsCurrentUserEncadrant();
-  const { data: outings, isLoading, error } = useOutings(typeFilter);
+  const { data: allOutings, isLoading, error } = useOutings(typeFilter);
+  const outings = useMemo(() => allOutings?.filter((o) => matchesOrigin(o, originFilter)), [allOutings, originFilter]);
+  // Filtre affiché seulement s'il y a une sortie prestataire à distinguer
+  const showOriginFilter = originFilter !== "all" || !!allOutings?.some((o) => o.is_external);
 
   const outingIds = useMemo(() => outings?.map((o) => o.id) || [], [outings]);
   const { data: carpoolCountsMap } = useCarpoolCounts(outingIds);
@@ -104,6 +110,7 @@ const Index = () => {
                   Caractérisation
                 </a>
               </Button>
+              {showOriginFilter && <OutingOriginFilter value={originFilter} onChange={setOriginFilter} />}
               <OutingFilters activeFilter={typeFilter} onFilterChange={setTypeFilter} />
             </div>
           </div>
@@ -123,7 +130,9 @@ const Index = () => {
               <Waves className="mx-auto mb-4 h-12 w-12 text-muted-foreground/50" />
               <h3 className="mb-2 text-lg font-medium text-foreground">Aucune sortie prévue</h3>
               <p className="text-muted-foreground">
-                {typeFilter
+                {originFilter !== "all"
+                  ? "Aucune sortie ne correspond aux filtres choisis."
+                  : typeFilter
                   ? `Pas de sortie "${typeFilter}" prévue pour le moment.`
                   : "Revenez bientôt pour découvrir nos prochaines aventures !"}
               </p>

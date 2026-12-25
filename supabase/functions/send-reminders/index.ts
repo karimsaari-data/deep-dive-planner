@@ -130,6 +130,66 @@ async function getEncadrants(supabase: any, outing: any) {
   return encadrants ?? [];
 }
 
+// RC pro des prestataires actifs : e-mail aux administrateurs 30 jours avant l'échéance, puis à l'expiration.
+// La clé enregistrée contient la date d'expiration : un renouvellement réarme l'alerte.
+async function alertProviderInsurance(supabase: any) {
+  const now = new Date();
+  const hour = Number(now.toLocaleString("en-GB", { hour: "2-digit", hour12: false, timeZone: "Europe/Paris" }));
+  if (hour < 8 || hour > 20) return;
+
+  const isoDay = (d: Date) => d.toLocaleDateString("en-CA", { timeZone: "Europe/Paris" });
+  const today = isoDay(now);
+  const { data: providers, error } = await supabase
+    .from("external_providers")
+    .select("id, name, contact_name, phone, email, insurance_company, insurance_expiry, insurance_alert_key")
+    .eq("is_active", true)
+    .not("insurance_expiry", "is", null)
+    .lte("insurance_expiry", isoDay(new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000)));
+  if (error) throw error;
+
+  const due = (providers ?? [])
+    .map((p: any) => {
+      const expired = p.insurance_expiry < today;
+      return { ...p, expired, key: `${p.insurance_expiry}:${expired ? "expired" : "soon"}` };
+    })
+    .filter((p: any) => p.key !== p.insurance_alert_key);
+  if (due.length === 0) return;
+
+  const { data: roles } = await supabase.from("user_roles").select("user_id").eq("role", "admin");
+  const { data: admins } = await supabase
+    .from("profiles")
+    .select("email, first_name, last_name")
+    .in("id", (roles ?? []).map((r: any) => r.user_id));
+
+  for (const p of due) {
+    let sent = 0;
+    for (const admin of admins ?? []) {
+      if (!admin.email) continue;
+      try {
+        await sendEmail(
+          admin.email,
+          `${admin.first_name} ${admin.last_name}`,
+          p.expired ? `⛔ RC pro expirée : ${p.name}` : `⚠️ RC pro à renouveler : ${p.name}`,
+          `
+            <h1>Assurance RC pro ${p.expired ? "expirée" : "à renouveler"}</h1>
+            <p>Bonjour ${escapeHtml(admin.first_name)},</p>
+            <p>L'assurance RC pro du prestataire <strong>${escapeHtml(p.name)}</strong>${p.insurance_company ? ` (${escapeHtml(p.insurance_company)})` : ""} ${p.expired ? "a expiré" : "arrive à échéance"} le <strong>${dayFr(p.insurance_expiry)}</strong>.</p>
+            <p>Demandez-lui la nouvelle attestation${p.expired ? " et ne maintenez aucune sortie avant de l'avoir reçue" : ""}, puis mettez sa fiche à jour : Administration, onglet « Prestataires ».</p>
+            ${p.contact_name || p.phone || p.email ? `<p>Contact : ${[p.contact_name, p.phone, p.email].filter(Boolean).map(escapeHtml).join(" · ")}</p>` : ""}
+            <p>L'équipe Team Oxygen</p>
+          `
+        );
+        sent++;
+      } catch (emailError) {
+        console.error(`Failed to send insurance alert for provider ${p.id}:`, emailError);
+      }
+    }
+    if (sent > 0) {
+      await supabase.from("external_providers").update({ insurance_alert_key: p.key }).eq("id", p.id);
+    }
+  }
+}
+
 const handler = async (req: Request): Promise<Response> => {
   if (req.method === "OPTIONS") {
     return new Response(null, { headers: corsHeaders });
@@ -204,6 +264,13 @@ const handler = async (req: Request): Promise<Response> => {
     const supabase = createClient(supabaseUrl, supabaseServiceKey);
 
     console.log("Starting reminder check...");
+
+    // Une erreur ici ne doit pas bloquer les rappels de sortie
+    try {
+      await alertProviderInsurance(supabase);
+    } catch (insuranceError) {
+      console.error("Error in provider insurance alert:", insuranceError);
+    }
 
     // Phase 1 : alerte licences à J-3 (une seule fois par sortie).
     // Les participants sans licence à jour sont relancés et les encadrants reçoivent le récapitulatif.

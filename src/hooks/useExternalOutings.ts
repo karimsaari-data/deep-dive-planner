@@ -16,6 +16,8 @@ export interface ExternalProvider {
   website: string | null;
   insurance_company: string | null;
   insurance_expiry: string | null;
+  insurance_document_path: string | null;
+  siret: string | null;
   is_active: boolean;
   /** Participation par adhérent proposée par défaut */
   member_price: number;
@@ -50,15 +52,14 @@ export interface ProviderContact {
   photo: string | null;
 }
 
-/** Prestataires actifs (lecture réservée au staff et aux encadrants par RLS) */
+/** Prestataires, inactifs compris (lecture réservée au staff et aux encadrants par RLS) */
 export const useExternalProviders = (enabled = true) =>
   useQuery({
     queryKey: ["external-providers"],
     queryFn: async () => {
       const { data, error } = await db
         .from("external_providers")
-        .select("id, name, contact_name, phone, email, website, insurance_company, insurance_expiry, is_active, member_price, max_participants, photo, rates:external_provider_rates(id, label, boat_cost)")
-        .eq("is_active", true)
+        .select("id, name, contact_name, phone, email, website, insurance_company, insurance_expiry, insurance_document_path, siret, is_active, member_price, max_participants, photo, rates:external_provider_rates(id, label, boat_cost)")
         .order("name");
       if (error) throw error;
       return (data ?? []) as ExternalProvider[];
@@ -85,6 +86,117 @@ export const useCreateExternalProvider = () => {
       toast.error(error.message || "Erreur lors de l'ajout du prestataire");
     },
   });
+};
+
+const DOCUMENTS_BUCKET = "provider-documents";
+
+export type ProviderUpdate = Partial<
+  Pick<ExternalProvider, "name" | "contact_name" | "phone" | "email" | "website" | "siret" | "insurance_company" | "insurance_expiry" | "is_active">
+>;
+
+/** Création ou modification d'une fiche, avec dépôt éventuel de l'attestation RC pro */
+export const useSaveProvider = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async ({ id, values, document, previousDocument }: {
+      id?: string;
+      values: ProviderUpdate;
+      document?: File | null;
+      previousDocument?: string | null;
+    }) => {
+      const table = db.from("external_providers");
+      const { data, error } = id
+        ? await table.update(values).eq("id", id).select("id").maybeSingle()
+        : await table.insert(values).select("id").single();
+      if (error) throw error.code === "23505" ? new Error("Un prestataire porte déjà ce nom") : error;
+      if (!data) throw new Error("Vous n'êtes pas autorisé à modifier ce prestataire");
+      if (!document) return;
+
+      const failed = (message: string) => new Error(`Fiche enregistrée, mais pas l'attestation : ${message}`);
+      if (document.size > 10 * 1024 * 1024) throw failed("fichier de plus de 10 Mo");
+      const ext = document.name.split(".").pop()?.toLowerCase().replace(/[^a-z0-9]/g, "") || "pdf";
+      const path = `${data.id}/rc-pro-${Date.now()}.${ext}`;
+      const { error: uploadError } = await supabase.storage.from(DOCUMENTS_BUCKET).upload(path, document);
+      if (uploadError) throw failed(uploadError.message);
+      const { error: pathError } = await db
+        .from("external_providers")
+        .update({ insurance_document_path: path })
+        .eq("id", data.id);
+      if (pathError) throw failed(pathError.message);
+      if (previousDocument) await supabase.storage.from(DOCUMENTS_BUCKET).remove([previousDocument]);
+    },
+    onSuccess: () => toast.success("Prestataire enregistré"),
+    onError: (error: Error) => {
+      toast.error(error.message || "Erreur lors de l'enregistrement du prestataire");
+    },
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ["external-providers"] });
+      queryClient.invalidateQueries({ queryKey: ["outing-provider-contact"] });
+    },
+  });
+};
+
+export const getInsuranceDocumentUrl = async (path: string): Promise<string> => {
+  const { data, error } = await supabase.storage.from(DOCUMENTS_BUCKET).createSignedUrl(path, 60);
+  if (error) throw error;
+  return data.signedUrl;
+};
+
+export interface ProviderStats {
+  past: number;
+  upcoming: number;
+  /** Coût du bateau et participations réglées des sorties réalisées */
+  boatCost: number;
+  collected: number;
+  withoutCost: number;
+}
+
+/** Suivi des sorties confiées, par prestataire (administrateurs : toutes les réservations sont lisibles) */
+export const useProviderStats = () =>
+  useQuery({
+    queryKey: ["external-providers", "stats"],
+    queryFn: async () => {
+      const { data, error } = await db
+        .from("outings")
+        .select("provider_id, date_time, price_per_person, cost:outing_provider_costs(boat_cost), reservations(payment_status)")
+        .eq("is_external", true)
+        .eq("is_deleted", false);
+      if (error) throw error;
+
+      const stats = new Map<string, ProviderStats>();
+      for (const outing of data ?? []) {
+        const s = stats.get(outing.provider_id) ?? { past: 0, upcoming: 0, boatCost: 0, collected: 0, withoutCost: 0 };
+        if (new Date(outing.date_time) > new Date()) {
+          s.upcoming += 1;
+        } else {
+          const cost = Array.isArray(outing.cost) ? outing.cost[0] : outing.cost;
+          const paid = (outing.reservations ?? []).filter((r: { payment_status: string | null }) => r.payment_status === "regle").length;
+          s.past += 1;
+          s.boatCost += Number(cost?.boat_cost ?? 0);
+          s.collected += paid * Number(outing.price_per_person ?? 0);
+          if (!cost) s.withoutCost += 1;
+        }
+        stats.set(outing.provider_id, s);
+      }
+      return stats;
+    },
+  });
+
+export interface ParticipantExportRow {
+  last_name: string;
+  first_name: string;
+  phone: string | null;
+  apnea_level: string | null;
+  emergency_contact_name: string | null;
+  emergency_contact_phone: string | null;
+}
+
+/** Inscrits confirmés d'une sortie prestataire (référent et administrateurs, contrôlé en base) */
+export const fetchParticipantsExport = async (outingId: string): Promise<ParticipantExportRow[]> => {
+  const { data, error } = await db.rpc("get_external_participants_export", { p_outing_id: outingId });
+  if (error) throw error;
+  return data ?? [];
 };
 
 /** Participation adhérent et tarifs bateau par départ (administrateurs et organisateurs) */

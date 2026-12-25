@@ -114,6 +114,8 @@ Pas de suite de tests automatisés — valider via `npm run build` + `npm run li
 | `outings` | Sorties club ; `is_external = true` : sortie confiée à un prestataire (prix, échéances, conditions) |
 | `external_providers` | Prestataires externes (coordonnées, SIRET, assurance RC pro) |
 | `external_providers.max_participants` | Participants maximum par sortie, prestataire non compris ; contrôlé en base |
+| `external_providers.insurance_document_path` | Attestation RC pro, bucket privé `provider-documents` (administrateurs et organisateurs) |
+| `external_providers.insurance_alert_key` | Dernière alerte RC pro envoyée ; réarmée quand la date d'expiration change |
 | `external_providers.photo` | Vignette du prestataire (data URI), visible des membres connectés sur la page de la sortie |
 | `external_provider_rates` | Coût du bateau par départ et par prestataire |
 | `outing_provider_costs` | Départ et coût du bateau retenus pour une sortie (référent, organisateurs, administrateurs) |
@@ -170,6 +172,9 @@ Synchronisation vers les tables `dim_*` / `fait_*` via triggers `SECURITY DEFINE
 
 - Le créateur est « référent club (inscriptions) » : jamais encadrant, jamais inscrit d'office.
 - L'avertissement doit être accepté par le participant lui-même (`reservations.external_terms_accepted_at` / `_version`), contrôle en base. Texte et version : `src/lib/externalOuting.ts`, repris dans les fonctions `send-*` (à modifier ensemble).
+- Gestion des fiches : Administration, onglet « Prestataires » (`ProviderManager`). Un prestataire se désactive, il ne se supprime pas dans l'interface. Le nom est recopié sur chaque sortie : un renommage ne modifie pas les sorties existantes.
+- RC pro : avertissement si elle ne couvre pas la date de la sortie (non bloquant) ; e-mail aux administrateurs 30 jours avant l'échéance puis à l'expiration (`send-reminders`, prestataires actifs).
+- « Liste pour le prestataire » : export Excel des inscrits confirmés (nom, téléphone, niveau, contact d'urgence), référent et administrateurs seulement. L'avertissement accepté mentionne cette transmission.
 - Interdits en base : POSS, palanquées, co-encadrants. Marqueur et prestataire figés dès le premier inscrit.
 - Participation adhérent : `external_providers.member_price` (20 € par défaut, modifiable), copiée dans `outings.price_per_person`. Complément de l'association = coût du bateau - participations.
 - Règlement pointé à la main (`payment_status` : `a_regler`, `regle`, `rembourse`) par le référent ou un administrateur.
@@ -182,6 +187,7 @@ Synchronisation vers les tables `dim_*` / `fait_*` via triggers `SECURITY DEFINE
 | `get_trombinoscope_members()` | Liste membres pour trombinoscope et sélection encadrant | DEFINER |
 | `is_current_user_encadrant()` | Vérifie si l'user courant est encadrant | DEFINER |
 | `create_external_outing(p_outing, p_helloasso_url)` | Crée une sortie prestataire (sans inscrire le créateur) | DEFINER |
+| `get_external_participants_export(p_outing_id)` | Inscrits confirmés à transmettre au prestataire (référent, administrateurs) | DEFINER |
 | `get_outing_provider_contact(p_outing_id)` | Coordonnées du prestataire visibles des membres | DEFINER |
 
 ---
@@ -232,6 +238,8 @@ POST /send-outing-notification
 ### `send-reminders`
 
 Cron : envoie les rappels J-1 aux inscrits des sorties dans la fenêtre `[now+24h, now+26h]` avec `reminder_sent = false`. Update `reminder_sent = true` après envoi.
+
+Envoie aussi l'alerte RC pro des prestataires (entre 8 h et 20 h, une fois par échéance).
 
 **Auth :** `CRON_SECRET`, service role, ou JWT admin | **verify_jwt :** false
 

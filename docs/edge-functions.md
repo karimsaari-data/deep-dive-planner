@@ -119,6 +119,8 @@ Authorization: Bearer <jwt>
 
 Fonction cron : envoie les rappels J-1 à tous les inscrits des sorties prévues dans les 24-26 prochaines heures n'ayant pas encore reçu de rappel (`reminder_sent = false`).
 
+Alerte aussi les administrateurs 30 jours avant la fin de la RC pro d'un prestataire actif, puis à son expiration (une fois par échéance, suivi dans `external_providers.insurance_alert_key`).
+
 **Auth :** Bearer cron secret (`CRON_SECRET`), ou service role key, ou JWT admin  
 **Verify JWT :** `false` (authentification custom)
 
