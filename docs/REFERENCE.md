@@ -113,6 +113,7 @@ Pas de suite de tests automatisés — valider via `npm run build` + `npm run li
 | `profiles` | Utilisateurs (liés auth Supabase) |
 | `outings` | Sorties club ; `is_external = true` : sortie confiée à un prestataire (prix, échéances, conditions) |
 | `external_providers` | Prestataires externes (coordonnées, SIRET, assurance RC pro) |
+| `external_providers.max_participants` | Participants maximum par sortie, prestataire non compris ; contrôlé en base |
 | `external_providers.photo` | Vignette du prestataire (data URI), visible des membres connectés sur la page de la sortie |
 | `external_provider_rates` | Coût du bateau par départ et par prestataire |
 | `outing_provider_costs` | Départ et coût du bateau retenus pour une sortie (référent, organisateurs, administrateurs) |

@@ -27,6 +27,7 @@ import {
   validateExternalOuting,
   type ExternalOutingErrors,
 } from "@/lib/externalOuting";
+import { useExternalProviders } from "@/hooks/useExternalOutings";
 import { useMembersForEncadrant } from "@/hooks/useMembersForEncadrant";
 import { useLocations } from "@/hooks/useLocations";
 import { useBoats } from "@/hooks/useBoats";
@@ -167,8 +168,15 @@ const CreateOutingForm = ({ prefilledLocationId, prefilledLocationName, onClose 
     },
   });
 
-  // Sortie prestataire : aucun encadrant du club, donc pas de plafond lié à un niveau
-  const maxParticipantsLimit = isExternal ? 100 : encadrementLimit;
+  // Sortie prestataire : le plafond est celui du prestataire, pas celui d'un encadrant du club
+  const { data: externalProviders } = useExternalProviders(isExternal);
+  const providerCapacity =
+    (isExternal && externalProviders?.find((p) => p.id === externalValues.providerId)?.max_participants) || null;
+  const maxParticipantsLimit = isExternal ? providerCapacity ?? 100 : encadrementLimit;
+
+  useEffect(() => {
+    if (providerCapacity) form.setValue("max_participants", providerCapacity);
+  }, [providerCapacity, form]);
 
   const handleExternalToggle = (checked: boolean) => {
     setIsExternal(checked);
@@ -850,7 +858,12 @@ const CreateOutingForm = ({ prefilledLocationId, prefilledLocationName, onClose 
                         </Button>
                       </div>
                     </FormControl>
-                    {userApneaLevel && maxParticipantsLimit < 100 && (
+                    {providerCapacity && (
+                      <FormDescription className="text-xs text-muted-foreground">
+                        {providerCapacity} participants maximum, prestataire non compris
+                      </FormDescription>
+                    )}
+                    {!isExternal && userApneaLevel && maxParticipantsLimit < 100 && (
                       <FormDescription className="text-xs text-muted-foreground">
                         Limité à {maxParticipantsLimit} participant{maxParticipantsLimit > 1 ? "s" : ""}
                         {selectedCoInstructors.length > 0
