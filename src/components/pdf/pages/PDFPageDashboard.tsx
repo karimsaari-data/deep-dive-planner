@@ -1,5 +1,6 @@
 import { PDFPageWrapper } from "../PDFPageWrapper";
 import { PDFStats } from "@/hooks/usePDFReportData";
+import { externalStatsLine } from "@/lib/externalStats";
 import { formatPeriod } from "../period";
 
 
@@ -13,6 +14,7 @@ const fmt = (iso: string) =>
   new Date(iso).toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" });
 
 export const PDFPageDashboard = ({ stats, year, pageNumber }: PDFPageDashboardProps) => {
+  const externalLine = externalStatsLine(stats.externalOutings, stats.externalParticipations);
   const kpis = [
     {
       icon: "👥",
@@ -133,6 +135,9 @@ export const PDFPageDashboard = ({ stats, year, pageNumber }: PDFPageDashboardPr
             </strong>{" "}
             participants
           </p>
+          {externalLine && (
+            <p style={{ fontSize: "14px", color: "#166534", margin: "8px 0 0 0", lineHeight: "20px" }}>{externalLine}</p>
+          )}
           <p style={{ fontSize: "12px", color: "#92400e", margin: "8px 0 0 0", lineHeight: "18px" }}>
             ⚠️ Sorties comptabilisées depuis la mise en service de l'application
             {stats.firstOutingDate ? ` (première sortie : ${fmt(stats.firstOutingDate)})` : ""}.

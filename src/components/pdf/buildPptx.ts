@@ -3,6 +3,7 @@ import { PHOTOS_PER_PAGE, type PDFMember, type PDFReportData } from "@/hooks/use
 import { formatFullName } from "@/lib/formatName";
 import { CONTACT_LINKS } from "./pages/PDFPageContact";
 import { PDF_SECTIONS } from "./PDFSectionSelector";
+import { externalStatsLine } from "@/lib/externalStats";
 import { formatDate, formatPeriod, periodLabel } from "./period";
 import logoTeamOxygen from "@/assets/logo-team-oxygen.webp";
 
@@ -340,12 +341,14 @@ const slideDashboard = (pptx: PptxGenJS, data: PDFReportData, year: number) => {
     slide.addText(k.label, { x, y: 3.55, w: cw, h: 0.5, align: "center", fontFace: FONT, fontSize: 20, color: C.grey });
     slide.addText(k.sub, { x, y: 4.1, w: cw, h: 0.4, align: "center", fontFace: FONT, fontSize: 12, color: "888888" });
   });
+  const externalLine = externalStatsLine(stats.externalOutings, stats.externalParticipations);
   const avg = stats.totalOutings > 0 ? Math.round(stats.totalParticipations / stats.totalOutings) : 0;
   slide.addShape("rect", { x: M, y: 5.5, w: W - 2 * M, h: 1.2, fill: { color: "ECFDF5" }, line: { color: "ECFDF5", width: 0 } });
   slide.addShape("rect", { x: M, y: 5.5, w: 0.07, h: 1.2, fill: { color: C.green }, line: { color: C.green, width: 0 } });
   slide.addText(
     [
       { text: `En moyenne, chaque sortie a réuni ${avg} participants`, options: { fontSize: 15, color: "166534", breakLine: true } },
+      ...(externalLine ? [{ text: externalLine, options: { fontSize: 13, color: "166534", breakLine: true } }] : []),
       {
         text:
           "Sorties comptabilisées depuis la mise en service de l'application" +

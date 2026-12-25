@@ -5,6 +5,7 @@ import OutingsListCard from "@/components/stats/OutingsListCard";
 import { fetchOutingsList } from "@/lib/outingsList";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, LabelList } from "recharts";
+import { fetchExternalYearStats } from "@/lib/externalStats";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -87,6 +88,13 @@ const StatsContent = ({ isAdmin }: StatsContentProps) => {
       
       return data as unknown as ClubStats;
     },
+    enabled: isAdmin,
+  });
+
+  // Compteur séparé : ces sorties sont exclues de toutes les autres statistiques
+  const { data: externalStats } = useQuery({
+    queryKey: ["external-year-stats", selectedYear],
+    queryFn: () => fetchExternalYearStats(selectedYear),
     enabled: isAdmin,
   });
 
@@ -714,6 +722,27 @@ const StatsContent = ({ isAdmin }: StatsContentProps) => {
                   </CardContent>
                 </Card>
               </div>
+
+              {!!externalStats?.outings && (
+                <Card className="border-orange-500/50 shadow-card">
+                  <CardContent className="space-y-1 p-6">
+                    <p className="text-sm text-muted-foreground">Sorties avec prestataire externe</p>
+                    <p className="text-2xl font-bold text-foreground">
+                      {externalStats.outings} sortie{externalStats.outings > 1 ? "s" : ""} · {externalStats.participations} participation
+                      {externalStats.participations > 1 ? "s" : ""}
+                    </p>
+                    <p className="text-sm text-muted-foreground">
+                      Compteur séparé : non comprises dans les autres chiffres de cette page, qui ne concernent que le club.
+                    </p>
+                    {externalStats.withoutAttendance > 0 && (
+                      <p className="text-sm font-medium text-destructive">
+                        {externalStats.withoutAttendance} sortie{externalStats.withoutAttendance > 1 ? "s" : ""} sans présence pointée :
+                        participations incomplètes.
+                      </p>
+                    )}
+                  </CardContent>
+                </Card>
+              )}
 
               {/* Charts Row 1 */}
               <div className="grid gap-8 lg:grid-cols-2">
