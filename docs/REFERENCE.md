@@ -599,6 +599,7 @@ Connexion via **PostgreSQL connector** (Import mode) — rôle `powerbi_reader`.
 | `fait_adhesion` | `membership_yearly_status` |
 | `fait_participation` | `reservations` + `outings` (`sortie_prestataire` = sortie hors encadrement club) |
 | `fait_participation_historique` | `historical_outing_participants` |
+| `fait_niveau_membre` | Calculé par `recalc_niveau_membre` : niveau selon `nb_sorties_annee` (année civile, comme l'app) ; `nb_sorties_total` = cumul. Remise à niveau annuelle par le cron `dwh-niveaux-annee` |
 | `fait_vote` | `votes` |
 | `fait_covoiturage` | `carpools` |
 | `fait_passager_covoiturage` | `carpool_passengers` |
