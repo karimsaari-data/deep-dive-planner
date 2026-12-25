@@ -1,12 +1,13 @@
 import { useState } from "react";
-import { Plus } from "lucide-react";
+import { Plus, Settings2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { useCreateExternalProvider, useExternalProviders } from "@/hooks/useExternalOutings";
-import { formatDateOnly, toDateInput, type ExternalOutingErrors, type ExternalOutingValues } from "@/lib/externalOuting";
+import { useCreateExternalProvider, useExternalProviders, type OutingProviderCost } from "@/hooks/useExternalOutings";
+import ExternalRatesEditor from "@/components/outings/external/ExternalRatesEditor";
+import { clubContribution, formatDateOnly, formatPrice, parsePrice, toDateInput, type ExternalOutingErrors, type ExternalOutingValues } from "@/lib/externalOuting";
 
 interface ExternalOutingFieldsProps {
   values: ExternalOutingValues;
@@ -16,6 +17,11 @@ interface ExternalOutingFieldsProps {
   lockedProviderName?: string | null;
   /** Le lien HelloAsso n'est modifiable que par les organisateurs et administrateurs */
   canEditLink?: boolean;
+  /** Participation adhérent et tarifs bateau : organisateurs et administrateurs */
+  canManageRates?: boolean;
+  /** Coût déjà enregistré pour la sortie (modification) : prioritaire sur le tarif actuel */
+  savedCost?: OutingProviderCost | null;
+  maxParticipants?: number;
 }
 
 const FieldError = ({ message }: { message?: string }) =>
@@ -23,14 +29,41 @@ const FieldError = ({ message }: { message?: string }) =>
 
 const EMPTY_PROVIDER = { name: "", contact_name: "", phone: "", email: "", website: "" };
 
-const ExternalOutingFields = ({ values, onChange, errors, lockedProviderName, canEditLink = true }: ExternalOutingFieldsProps) => {
+const ExternalOutingFields = ({
+  values,
+  onChange,
+  errors,
+  lockedProviderName,
+  canEditLink = true,
+  canManageRates = false,
+  savedCost,
+  maxParticipants,
+}: ExternalOutingFieldsProps) => {
   const { data: providers, isLoading } = useExternalProviders();
   const createProvider = useCreateExternalProvider();
   const [adding, setAdding] = useState(false);
+  const [editingRates, setEditingRates] = useState(false);
   const [draft, setDraft] = useState(EMPTY_PROVIDER);
 
   const set = (key: keyof ExternalOutingValues, value: string) => onChange({ ...values, [key]: value });
   const selected = providers?.find((p) => p.id === values.providerId);
+  const rate = selected?.rates.find((r) => r.id === values.rateId);
+  const boatCost =
+    savedCost && (savedCost.rate_id ?? "") === values.rateId ? Number(savedCost.boat_cost) : rate ? Number(rate.boat_cost) : null;
+  const price = errors.price ? 0 : parsePrice(values.price) || 0;
+
+  // Changer de prestataire reprend sa participation adhérent et remet le départ à choisir
+  const selectProvider = (id: string) => {
+    const provider = providers?.find((p) => p.id === id);
+    onChange({
+      ...values,
+      providerId: id,
+      rateId: "",
+      price: provider ? String(provider.member_price).replace(".", ",") : values.price,
+    });
+    setEditingRates(false);
+  };
+
   const insuranceExpired = !!selected?.insurance_expiry && selected.insurance_expiry < toDateInput(new Date());
   const draftWebsiteInvalid = !!draft.website.trim() && !/^https?:\/\/[^\s<>"']+$/i.test(draft.website.trim());
 
@@ -45,8 +78,9 @@ const ExternalOutingFields = ({ values, onChange, errors, lockedProviderName, ca
         website: clean(draft.website),
       },
       {
-        onSuccess: ({ id }) => {
-          set("providerId", id);
+        onSuccess: ({ id, member_price }) => {
+          // Nouveau prestataire : participation par défaut de la base (20 €)
+          onChange({ ...values, providerId: id, rateId: "", price: String(member_price).replace(".", ",") });
           setDraft(EMPTY_PROVIDER);
           setAdding(false);
         },
@@ -65,7 +99,7 @@ const ExternalOutingFields = ({ values, onChange, errors, lockedProviderName, ca
           </p>
         ) : (
           <div className="flex gap-2">
-            <Select value={values.providerId} onValueChange={(v) => set("providerId", v)}>
+            <Select value={values.providerId} onValueChange={selectProvider}>
               <SelectTrigger id="ext-provider">
                 <SelectValue placeholder={isLoading ? "Chargement..." : providers?.length ? "Sélectionner un prestataire" : "Aucun prestataire enregistré"} />
               </SelectTrigger>
@@ -112,9 +146,43 @@ const ExternalOutingFields = ({ values, onChange, errors, lockedProviderName, ca
         </div>
       )}
 
+      {selected && (
+        <div className="space-y-2">
+          <Label htmlFor="ext-rate">Départ (tarif du bateau)</Label>
+          <div className="flex gap-2">
+            <Select value={values.rateId} onValueChange={(v) => set("rateId", v)} disabled={!!savedCost && !canEditLink}>
+              <SelectTrigger id="ext-rate">
+                <SelectValue placeholder={selected.rates.length ? "Sélectionner le départ" : "Aucun tarif enregistré"} />
+              </SelectTrigger>
+              <SelectContent>
+                {selected.rates.map((r) => (
+                  <SelectItem key={r.id} value={r.id}>{r.label} : {formatPrice(r.boat_cost)}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            {canManageRates && (
+              <Button type="button" variant="outline" onClick={() => setEditingRates((v) => !v)}>
+                <Settings2 className="mr-1 h-4 w-4" />
+                Tarifs
+              </Button>
+            )}
+          </div>
+          {editingRates && (
+            <ExternalRatesEditor
+              key={selected.id}
+              provider={selected}
+              onSaved={(memberPrice) => {
+                onChange({ ...values, price: String(memberPrice).replace(".", ",") });
+                setEditingRates(false);
+              }}
+            />
+          )}
+        </div>
+      )}
+
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="space-y-2">
-          <Label htmlFor="ext-price">Prix par personne (€)</Label>
+          <Label htmlFor="ext-price">Participation par adhérent (€)</Label>
           <Input id="ext-price" inputMode="decimal" placeholder="45" value={values.price} onChange={(e) => set("price", e.target.value)} />
           <FieldError message={errors.price} />
         </div>
@@ -145,6 +213,15 @@ const ExternalOutingFields = ({ values, onChange, errors, lockedProviderName, ca
         Prix à renseigner seulement si le club collecte via HelloAsso. Paiement direct au prestataire : laissez vide et précisez-le dans les conditions.
         {!canEditLink && " Seuls les organisateurs et administrateurs peuvent modifier le lien."}
       </p>
+
+      {boatCost !== null && !!maxParticipants && (
+        <p className="rounded-md bg-muted/50 p-3 text-sm">
+          Bateau : <strong>{formatPrice(boatCost)}</strong>. Sortie complète ({maxParticipants} places) : participations{" "}
+          {formatPrice(price * maxParticipants)}, complément de l'association{" "}
+          <strong>{formatPrice(clubContribution(boatCost, price, maxParticipants))}</strong>. Chaque place vide ajoute {formatPrice(price)}.
+          <span className="block text-xs text-muted-foreground">Visible du référent, des organisateurs et des administrateurs seulement.</span>
+        </p>
+      )}
 
       <div className="space-y-2">
         <Label htmlFor="ext-conditions">Conditions (annulation, matériel, niveau requis...)</Label>

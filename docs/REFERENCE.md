@@ -113,6 +113,8 @@ Pas de suite de tests automatisés — valider via `npm run build` + `npm run li
 | `profiles` | Utilisateurs (liés auth Supabase) |
 | `outings` | Sorties club ; `is_external = true` : sortie confiée à un prestataire (prix, échéances, conditions) |
 | `external_providers` | Prestataires externes (coordonnées, SIRET, assurance RC pro) |
+| `external_provider_rates` | Coût du bateau par départ et par prestataire |
+| `outing_provider_costs` | Départ et coût du bateau retenus pour une sortie (référent, organisateurs, administrateurs) |
 | `outing_payment_links` | Lien HelloAsso d'une sortie prestataire, lisible par le staff et les inscrits confirmés seulement |
 | `reservations` | Inscriptions membres aux sorties |
 | `club_members_directory` | Annuaire membres (indépendant des comptes app) |
@@ -167,6 +169,7 @@ Synchronisation vers les tables `dim_*` / `fait_*` via triggers `SECURITY DEFINE
 - Le créateur est « référent club (inscriptions) » : jamais encadrant, jamais inscrit d'office.
 - L'avertissement doit être accepté par le participant lui-même (`reservations.external_terms_accepted_at` / `_version`), contrôle en base. Texte et version : `src/lib/externalOuting.ts`, repris dans les fonctions `send-*` (à modifier ensemble).
 - Interdits en base : POSS, palanquées, co-encadrants. Marqueur et prestataire figés dès le premier inscrit.
+- Participation adhérent : `external_providers.member_price` (20 € par défaut, modifiable), copiée dans `outings.price_per_person`. Complément de l'association = coût du bateau - participations.
 - Règlement pointé à la main (`payment_status` : `a_regler`, `regle`, `rembourse`) par le référent ou un administrateur.
 - Statistiques : comptées pour l'adhérent (compteur, niveau), exclues de l'activité du club (nombre de sorties, participation, sites, encadrement).
 

@@ -63,8 +63,8 @@ import { Anchor, Satellite } from "lucide-react";
 import { useApneaLevels, type ApneaLevel } from "@/hooks/useApneaLevels";
 import ExternalOutingBadge from "@/components/outings/external/ExternalOutingBadge";
 import ExternalOutingBanner from "@/components/outings/external/ExternalOutingBanner";
-import { useOutingPaymentLink, useUpdatePaymentStatus } from "@/hooks/useExternalOutings";
-import { formatPrice, PAYMENT_STATUS_LABELS, type PaymentStatus } from "@/lib/externalOuting";
+import { useOutingPaymentLink, useOutingProviderCost, useUpdatePaymentStatus } from "@/hooks/useExternalOutings";
+import { clubContribution, formatPrice, PAYMENT_STATUS_LABELS, type PaymentStatus } from "@/lib/externalOuting";
 
 /** Motifs d'annulation proposés en un clic (le champ reste éditable pour un motif libre) */
 const CANCEL_REASONS = [
@@ -139,6 +139,7 @@ const OutingDetail = () => {
   const adminAddParticipant = useAdminAddParticipant();
   const updatePayment = useUpdatePaymentStatus();
   const { data: paymentLink, isSuccess: paymentLinkLoaded } = useOutingPaymentLink(id ?? "", !!outing?.is_external);
+  const { data: providerCost } = useOutingProviderCost(id ?? "", !!outing?.is_external);
   const { data: directoryMembers } = useMembersForEncadrant();
   const deleteOuting = useDeleteOuting();
   const archiveOuting = useArchiveOuting();
@@ -713,15 +714,22 @@ const OutingDetail = () => {
               )}
             </div>
             <ExternalOutingBanner outing={outing} />
-            {isExternal && price > 0 && canRemoveParticipant && (
+            {isExternal && (price > 0 || providerCost) && canRemoveParticipant && (
               <div className="mb-6 flex flex-wrap gap-x-6 gap-y-1 rounded-lg border p-4 text-sm">
+                {providerCost && (
+                  <span className="w-full">
+                    Bateau ({providerCost.departure}) : <strong>{formatPrice(providerCost.boat_cost)}</strong> · complément de l'association avec{" "}
+                    {confirmedReservations.length} inscrit{confirmedReservations.length > 1 ? "s" : ""} :{" "}
+                    <strong>{formatPrice(clubContribution(Number(providerCost.boat_cost), price, confirmedReservations.length))}</strong>
+                  </span>
+                )}
                 <span>Attendu : <strong>{formatPrice(price * confirmedReservations.length)}</strong> ({confirmedReservations.length} inscrit{confirmedReservations.length > 1 ? "s" : ""})</span>
                 <span>Réglé : <strong>{formatPrice(price * confirmedPaidCount)}</strong> ({confirmedPaidCount})</span>
                 <span>Reste à régler : <strong>{formatPrice(price * (confirmedReservations.length - confirmedPaidCount))}</strong></span>
                 {refundsDue > 0 && (
                   <span className="font-semibold text-destructive">À rembourser : {formatPrice(price * refundsDue)} ({refundsDue})</span>
                 )}
-                {paymentLinkLoaded && !paymentLink && (
+                {price > 0 && paymentLinkLoaded && !paymentLink && (
                   <span className="w-full font-medium text-destructive">
                     Aucun lien HelloAsso : ajoutez-le via « Modifier », les inscrits ne peuvent pas régler.
                   </span>

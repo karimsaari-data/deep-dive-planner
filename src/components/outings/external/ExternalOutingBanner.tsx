@@ -59,7 +59,7 @@ const ExternalOutingBanner = ({ outing }: { outing: Outing }) => {
         )}
         {price > 0 && (
           <div>
-            Prix : <strong>{formatPrice(price)}</strong> par personne
+            Participation : <strong>{formatPrice(price)}</strong> par personne
             {outing.payment_deadline && <> · à régler avant le {formatDateOnly(outing.payment_deadline)}</>}
           </div>
         )}

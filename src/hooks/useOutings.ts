@@ -746,7 +746,7 @@ export const useCreateOuting = () => {
       boat_id?: string;
       cover_image_url?: string | null;
       /** Sortie confiée à un prestataire : le créateur est référent club, sans inscription d'office */
-      external?: ReturnType<typeof toExternalColumns> & { helloasso_url: string | null };
+      external?: ReturnType<typeof toExternalColumns> & { helloasso_url: string | null; rate_id: string | null };
     }) => {
       if (!outing.organizer_id) throw new Error("Utilisateur non connecté");
 
@@ -942,6 +942,7 @@ export const useUpdateOuting = () => {
     mutationFn: async ({
       outingId,
       helloasso_url,
+      provider_cost,
       ...updates
     }: {
       outingId: string;
@@ -963,6 +964,8 @@ export const useUpdateOuting = () => {
       external_conditions?: string | null;
       /** undefined : lien inchangé ; null : lien supprimé */
       helloasso_url?: string | null;
+      /** Tarif bateau. undefined : inchangé ; null : retiré */
+      provider_cost?: { rate_id: string; departure: string; boat_cost: number } | null;
     }) => {
       const { error } = await supabase
         .from("outings")
@@ -980,12 +983,22 @@ export const useUpdateOuting = () => {
           : await links.delete().eq("outing_id", outingId);
         if (linkError) throw new Error("Sortie enregistrée, mais pas le lien HelloAsso : " + linkError.message);
       }
+
+      if (provider_cost !== undefined) {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const costs = (supabase as any).from("outing_provider_costs");
+        const { error: costError } = provider_cost
+          ? await costs.upsert({ outing_id: outingId, ...provider_cost })
+          : await costs.delete().eq("outing_id", outingId);
+        if (costError) throw new Error("Sortie enregistrée, mais pas le tarif du bateau : " + costError.message);
+      }
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["outings"] });
       queryClient.invalidateQueries({ queryKey: ["outing"] });
       queryClient.invalidateQueries({ queryKey: ["outing-payment-link"] });
       queryClient.invalidateQueries({ queryKey: ["outing-provider-contact"] });
+      queryClient.invalidateQueries({ queryKey: ["outing-provider-cost"] });
       toast.success("Sortie mise à jour");
     },
     onError: (error: Error) => {

@@ -48,6 +48,8 @@ export const HELLOASSO_URL_REGEX = /^https:\/\/([a-z0-9-]+\.)*helloasso\.com(\/[
 
 export interface ExternalOutingValues {
   providerId: string;
+  /** Tarif bateau (départ) choisi ; vide si non renseigné */
+  rateId: string;
   price: string;
   helloassoUrl: string;
   paymentDeadline: string;
@@ -57,6 +59,7 @@ export interface ExternalOutingValues {
 
 export const EMPTY_EXTERNAL_VALUES: ExternalOutingValues = {
   providerId: "",
+  rateId: "",
   price: "",
   helloassoUrl: "",
   paymentDeadline: "",
@@ -73,6 +76,7 @@ export const parsePrice = (price: string): number | null => {
 
 const externalOutingSchema = z.object({
   providerId: z.string().min(1, "Sélectionnez le prestataire"),
+  rateId: z.string(),
   price: z
     .string()
     .refine((v) => v.trim() === "" || /^\d{1,5}([.,]\d{1,2})?$/.test(v.trim()), "Montant invalide (ex. 45 ou 45,50)"),
@@ -115,6 +119,10 @@ export const toExternalColumns = (values: ExternalOutingValues) => ({
   cancellation_deadline: values.cancellationDeadline || null,
   external_conditions: values.conditions.trim() || null,
 });
+
+/** Part du bateau financée par l'association, une fois les participations déduites. */
+export const clubContribution = (boatCost: number, price: number, participants: number): number =>
+  Math.max(0, boatCost - price * participants);
 
 interface CancellableOuting {
   is_external?: boolean;

@@ -26,7 +26,7 @@ import { useUpdateOuting, Outing, OutingType } from "@/hooks/useOutings";
 import { useLocations } from "@/hooks/useLocations";
 import { cn } from "@/lib/utils";
 import { useUserRole } from "@/hooks/useUserRole";
-import { useOutingPaymentLink } from "@/hooks/useExternalOutings";
+import { useExternalProviders, useOutingPaymentLink, useOutingProviderCost } from "@/hooks/useExternalOutings";
 import ExternalOutingFields from "@/components/outings/external/ExternalOutingFields";
 import {
   EMPTY_EXTERNAL_VALUES,
@@ -85,6 +85,8 @@ const EditOutingDialog = ({ outing }: EditOutingDialogProps) => {
   const { isOrganizer, isAdmin } = useUserRole();
   const canEditLink = isOrganizer || isAdmin;
   const { data: paymentLink, isSuccess: paymentLinkLoaded } = useOutingPaymentLink(outing.id, open && !!outing.is_external);
+  const { data: providerCost, isSuccess: providerCostLoaded } = useOutingProviderCost(outing.id, open && !!outing.is_external);
+  const { data: providers } = useExternalProviders(open && !!outing.is_external);
   const [externalValues, setExternalValues] = useState<ExternalOutingValues>(EMPTY_EXTERNAL_VALUES);
   const [externalErrors, setExternalErrors] = useState<ExternalOutingErrors>({});
   const hasRegistrants = (outing.reservations ?? []).some((r) => r.status !== "annulé");
@@ -185,6 +187,21 @@ const EditOutingDialog = ({ outing }: EditOutingDialogProps) => {
     }
   }, [open, paymentLinkLoaded, paymentLink]);
 
+  useEffect(() => {
+    if (open && providerCostLoaded) {
+      setExternalValues((current) => ({ ...current, rateId: providerCost?.rate_id ?? "" }));
+    }
+  }, [open, providerCostLoaded, providerCost]);
+
+  /** undefined = tarif inchangé (le coût déjà enregistré n'est pas réécrit si le tarif a évolué depuis) */
+  const getProviderCostUpdate = () => {
+    if (!canEditLink || !providerCostLoaded) return undefined;
+    const providerChanged = externalValues.providerId !== outing.provider_id;
+    if (!providerChanged && externalValues.rateId === (providerCost?.rate_id ?? "")) return undefined;
+    const rate = providers?.find((p) => p.id === externalValues.providerId)?.rates.find((r) => r.id === externalValues.rateId);
+    return rate ? { rate_id: rate.id, departure: rate.label, boat_cost: rate.boat_cost } : null;
+  };
+
   const selectedLocationId = form.watch("location_id");
 
   const handleLocationChange = (locationId: string) => {
@@ -234,6 +251,7 @@ const EditOutingDialog = ({ outing }: EditOutingDialogProps) => {
           ...toExternalColumns(externalValues),
           // Lien laissé intact s'il n'a pas pu être lu ou si l'utilisateur ne peut pas le modifier
           helloasso_url: canEditLink && paymentLinkLoaded ? externalValues.helloassoUrl.trim() || null : undefined,
+          provider_cost: getProviderCostUpdate(),
         }),
       },
       {
@@ -306,6 +324,9 @@ const EditOutingDialog = ({ outing }: EditOutingDialogProps) => {
                   errors={externalErrors}
                   lockedProviderName={hasRegistrants ? outing.provider_name : null}
                   canEditLink={canEditLink}
+                  canManageRates={canEditLink}
+                  savedCost={externalValues.providerId === outing.provider_id ? providerCost : null}
+                  maxParticipants={form.watch("max_participants")}
                 />
               </div>
             )}

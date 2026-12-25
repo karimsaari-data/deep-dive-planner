@@ -17,6 +17,21 @@ export interface ExternalProvider {
   insurance_company: string | null;
   insurance_expiry: string | null;
   is_active: boolean;
+  /** Participation par adhérent proposée par défaut */
+  member_price: number;
+  rates: ProviderRate[];
+}
+
+export interface ProviderRate {
+  id: string;
+  label: string;
+  boat_cost: number;
+}
+
+export interface OutingProviderCost {
+  rate_id: string | null;
+  departure: string;
+  boat_cost: number;
 }
 
 export type ExternalProviderInsert = Pick<ExternalProvider, "name"> &
@@ -37,7 +52,7 @@ export const useExternalProviders = (enabled = true) =>
     queryFn: async () => {
       const { data, error } = await db
         .from("external_providers")
-        .select("id, name, contact_name, phone, email, website, insurance_company, insurance_expiry, is_active")
+        .select("id, name, contact_name, phone, email, website, insurance_company, insurance_expiry, is_active, member_price, rates:external_provider_rates(id, label, boat_cost)")
         .eq("is_active", true)
         .order("name");
       if (error) throw error;
@@ -51,11 +66,11 @@ export const useCreateExternalProvider = () => {
 
   return useMutation({
     mutationFn: async (provider: ExternalProviderInsert) => {
-      const { data, error } = await db.from("external_providers").insert(provider).select("id").single();
+      const { data, error } = await db.from("external_providers").insert(provider).select("id, member_price").single();
       if (error) {
         throw error.code === "23505" ? new Error("Un prestataire porte déjà ce nom") : error;
       }
-      return data as { id: string };
+      return data as { id: string; member_price: number };
     },
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["external-providers"] });
@@ -66,6 +81,60 @@ export const useCreateExternalProvider = () => {
     },
   });
 };
+
+/** Participation adhérent et tarifs bateau par départ (administrateurs et organisateurs) */
+export const useSaveProviderRates = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async ({ providerId, memberPrice, rates, removedIds }: {
+      providerId: string;
+      memberPrice: number;
+      rates: { id?: string; label: string; boat_cost: number }[];
+      removedIds: string[];
+    }) => {
+      const { data, error } = await db
+        .from("external_providers")
+        .update({ member_price: memberPrice })
+        .eq("id", providerId)
+        .select("id");
+      if (error) throw error;
+      if (!data?.length) throw new Error("Vous n'êtes pas autorisé à modifier les tarifs");
+
+      if (removedIds.length) {
+        const { error: deleteError } = await db.from("external_provider_rates").delete().in("id", removedIds);
+        if (deleteError) throw deleteError;
+      }
+      for (const { id, ...rate } of rates) {
+        const { error: rateError } = id
+          ? await db.from("external_provider_rates").update(rate).eq("id", id)
+          : await db.from("external_provider_rates").insert({ ...rate, provider_id: providerId });
+        if (rateError) throw rateError.code === "23505" ? new Error("Deux départs portent le même nom") : rateError;
+      }
+    },
+    onSuccess: () => toast.success("Tarifs enregistrés"),
+    onError: (error: Error) => {
+      toast.error(error.message || "Erreur lors de l'enregistrement des tarifs");
+    },
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ["external-providers"] }),
+  });
+};
+
+/** Coût du bateau retenu pour une sortie (référent, organisateurs et administrateurs) */
+export const useOutingProviderCost = (outingId: string, enabled: boolean) =>
+  useQuery({
+    queryKey: ["outing-provider-cost", outingId],
+    queryFn: async () => {
+      const { data, error } = await db
+        .from("outing_provider_costs")
+        .select("rate_id, departure, boat_cost")
+        .eq("outing_id", outingId)
+        .maybeSingle();
+      if (error) throw error;
+      return (data ?? null) as OutingProviderCost | null;
+    },
+    enabled: enabled && !!outingId,
+  });
 
 /** Coordonnées du prestataire visibles des membres (sans SIRET ni assurance) */
 export const useOutingProviderContact = (outingId: string, enabled: boolean) =>

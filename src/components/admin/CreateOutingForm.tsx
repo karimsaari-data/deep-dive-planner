@@ -380,7 +380,7 @@ const CreateOutingForm = ({ prefilledLocationId, prefilledLocationName, onClose 
         boat_id: isNaturalEnvironment && data.dive_mode === "boat" ? data.boat_id : undefined,
         ...(isExternal && {
           cover_image_url: coverImageUrl,
-          external: { ...toExternalColumns(externalValues), helloasso_url: externalValues.helloassoUrl.trim() || null },
+          external: { ...toExternalColumns(externalValues), helloasso_url: externalValues.helloassoUrl.trim() || null, rate_id: externalValues.rateId || null },
         }),
       },
       {
@@ -470,7 +470,13 @@ const CreateOutingForm = ({ prefilledLocationId, prefilledLocationName, onClose 
               </div>
               {isExternal && (
                 <>
-                  <ExternalOutingFields values={externalValues} onChange={setExternalValues} errors={externalErrors} />
+                  <ExternalOutingFields
+                    values={externalValues}
+                    onChange={setExternalValues}
+                    errors={externalErrors}
+                    canManageRates={isOrganizer || isAdmin}
+                    maxParticipants={form.watch("max_participants")}
+                  />
                   <p className="text-sm text-muted-foreground">
                     Vous serez « référent club (inscriptions) », pas encadrant. Vous n'êtes pas inscrit d'office : inscrivez-vous comme les autres si vous participez.
                   </p>

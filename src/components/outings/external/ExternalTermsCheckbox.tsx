@@ -27,7 +27,7 @@ const ExternalTermsCheckbox = ({ outing, checked, onCheckedChange }: ExternalTer
           ))}
           {price > 0 && (
             <p className="font-medium">
-              Prix : {formatPrice(price)} par personne
+              Participation : {formatPrice(price)} par personne
               {outing.payment_deadline && <>, à régler avant le {formatDateOnly(outing.payment_deadline)}</>}. Le lien
               de paiement est communiqué une fois l'inscription confirmée.
             </p>
