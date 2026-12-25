@@ -19,6 +19,8 @@ export interface ExternalProvider {
   is_active: boolean;
   /** Participation par adhérent proposée par défaut */
   member_price: number;
+  /** Participants maximum par sortie, prestataire non compris (null : pas de limite) */
+  max_participants: number | null;
   /** Vignette en data URI */
   photo: string | null;
   rates: ProviderRate[];
@@ -55,7 +57,7 @@ export const useExternalProviders = (enabled = true) =>
     queryFn: async () => {
       const { data, error } = await db
         .from("external_providers")
-        .select("id, name, contact_name, phone, email, website, insurance_company, insurance_expiry, is_active, member_price, photo, rates:external_provider_rates(id, label, boat_cost)")
+        .select("id, name, contact_name, phone, email, website, insurance_company, insurance_expiry, is_active, member_price, max_participants, photo, rates:external_provider_rates(id, label, boat_cost)")
         .eq("is_active", true)
         .order("name");
       if (error) throw error;
@@ -90,15 +92,16 @@ export const useSaveProviderRates = () => {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async ({ providerId, memberPrice, rates, removedIds }: {
+    mutationFn: async ({ providerId, memberPrice, maxParticipants, rates, removedIds }: {
       providerId: string;
       memberPrice: number;
+      maxParticipants: number | null;
       rates: { id?: string; label: string; boat_cost: number }[];
       removedIds: string[];
     }) => {
       const { data, error } = await db
         .from("external_providers")
-        .update({ member_price: memberPrice })
+        .update({ member_price: memberPrice, max_participants: maxParticipants })
         .eq("id", providerId)
         .select("id");
       if (error) throw error;

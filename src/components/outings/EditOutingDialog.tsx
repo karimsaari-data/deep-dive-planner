@@ -193,6 +193,15 @@ const EditOutingDialog = ({ outing }: EditOutingDialogProps) => {
     }
   }, [open, providerCostLoaded, providerCost]);
 
+  const providerCapacity =
+    (outing.is_external && providers?.find((p) => p.id === externalValues.providerId)?.max_participants) || null;
+
+  useEffect(() => {
+    if (open && providerCapacity && externalValues.providerId !== outing.provider_id && form.getValues("max_participants") > providerCapacity) {
+      form.setValue("max_participants", providerCapacity);
+    }
+  }, [open, providerCapacity, externalValues.providerId, outing.provider_id, form]);
+
   /** undefined = tarif inchangé (le coût déjà enregistré n'est pas réécrit si le tarif a évolué depuis) */
   const getProviderCostUpdate = () => {
     if (!canEditLink || !providerCostLoaded) return undefined;
@@ -577,21 +586,26 @@ const EditOutingDialog = ({ outing }: EditOutingDialogProps) => {
                         <Input
                           type="number"
                           min={1}
-                          max={100}
+                          max={providerCapacity ?? 100}
                           className="w-20 text-center"
                           {...field}
-                          onChange={(e) => field.onChange(parseInt(e.target.value) || 1)}
+                          onChange={(e) => field.onChange(Math.min(providerCapacity ?? 100, parseInt(e.target.value) || 1))}
                         />
                         <Button
                           type="button"
                           variant="outline"
                           size="icon"
-                          onClick={() => field.onChange(Math.min(100, field.value + 1))}
+                          onClick={() => field.onChange(Math.min(providerCapacity ?? 100, field.value + 1))}
                         >
                           +
                         </Button>
                       </div>
                     </FormControl>
+                    {providerCapacity && (
+                      <p className="text-xs text-muted-foreground">
+                        {providerCapacity} participants maximum, prestataire non compris
+                      </p>
+                    )}
                     <FormMessage />
                   </FormItem>
                 )}

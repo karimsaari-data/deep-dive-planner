@@ -15,11 +15,12 @@ interface ExternalRatesEditorProps {
 const isAmount = (value: string) => /^\d{1,5}([.,]\d{1,2})?$/.test(value.trim());
 const toInput = (value: number) => String(value).replace(".", ",");
 
-/** Photo, participation fixe des adhérents et coût du bateau par départ. */
+/** Photo, capacité, participation fixe des adhérents et coût du bateau par départ. */
 const ExternalRatesEditor = ({ provider, onSaved }: ExternalRatesEditorProps) => {
   const saveRates = useSaveProviderRates();
   const updatePhoto = useUpdateProviderPhoto();
   const [memberPrice, setMemberPrice] = useState(toInput(provider.member_price));
+  const [capacity, setCapacity] = useState(provider.max_participants ? String(provider.max_participants) : "");
   const [rows, setRows] = useState<{ id?: string; label: string; cost: string }[]>(
     provider.rates.map((r) => ({ id: r.id, label: r.label, cost: toInput(r.boat_cost) }))
   );
@@ -27,7 +28,8 @@ const ExternalRatesEditor = ({ provider, onSaved }: ExternalRatesEditorProps) =>
   const setRow = (index: number, patch: Partial<{ label: string; cost: string }>) =>
     setRows(rows.map((row, i) => (i === index ? { ...row, ...patch } : row)));
 
-  const valid = isAmount(memberPrice) && rows.every((r) => r.label.trim().length >= 2 && isAmount(r.cost));
+  const capacityValid = !capacity.trim() || (/^\d{1,3}$/.test(capacity.trim()) && Number(capacity) >= 1 && Number(capacity) <= 100);
+  const valid = isAmount(memberPrice) && capacityValid && rows.every((r) => r.label.trim().length >= 2 && isAmount(r.cost));
 
   const save = () => {
     const price = parsePrice(memberPrice) ?? 0;
@@ -36,6 +38,7 @@ const ExternalRatesEditor = ({ provider, onSaved }: ExternalRatesEditorProps) =>
       {
         providerId: provider.id,
         memberPrice: price,
+        maxParticipants: capacity.trim() ? Number(capacity) : null,
         rates: rows.map((r) => ({ id: r.id, label: r.label.trim(), boat_cost: parsePrice(r.cost) ?? 0 })),
         removedIds: provider.rates.map((r) => r.id).filter((id) => !keptIds.includes(id)),
       },
@@ -73,6 +76,10 @@ const ExternalRatesEditor = ({ provider, onSaved }: ExternalRatesEditorProps) =>
       <div className="space-y-1">
         <Label htmlFor="rates-member-price">Participation par adhérent (€), par défaut pour les nouvelles sorties</Label>
         <Input id="rates-member-price" inputMode="decimal" className="max-w-[140px]" value={memberPrice} onChange={(e) => setMemberPrice(e.target.value)} />
+      </div>
+      <div className="space-y-1">
+        <Label htmlFor="rates-capacity">Participants maximum par sortie, prestataire non compris</Label>
+        <Input id="rates-capacity" inputMode="numeric" placeholder="Sans limite" className="max-w-[140px]" value={capacity} onChange={(e) => setCapacity(e.target.value)} />
       </div>
       <p className="text-sm font-medium">Coût du bateau par départ</p>
       {rows.map((row, i) => (
