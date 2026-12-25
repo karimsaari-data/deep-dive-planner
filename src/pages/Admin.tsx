@@ -7,6 +7,7 @@ import MemberManager from "@/components/admin/MemberManager";
 import ClubMembersDirectory from "@/components/admin/ClubMembersDirectory";
 import MembershipHistory from "@/components/admin/MembershipHistory";
 import EquipmentCatalogManager from "@/components/admin/EquipmentCatalogManager";
+import ProviderManager from "@/components/admin/ProviderManager";
 import FleetManager from "@/components/admin/FleetManager";
 import StatsContent from "@/components/admin/StatsContent";
 import AGReportTab from "@/components/admin/AGReportTab";
@@ -61,6 +62,7 @@ const Admin = () => {
             <TabsList className="flex-wrap h-auto gap-1">
               <TabsTrigger value="locations">Lieux</TabsTrigger>
               <TabsTrigger value="fleet">Flotte</TabsTrigger>
+              <TabsTrigger value="providers">Prestataires</TabsTrigger>
               <TabsTrigger value="catalog">Catalogue Matériel</TabsTrigger>
               <TabsTrigger value="directory">Fichier Adhérents</TabsTrigger>
               <TabsTrigger value="history">Historique</TabsTrigger>
@@ -78,6 +80,10 @@ const Admin = () => {
 
             <TabsContent value="fleet">
               <FleetManager />
+            </TabsContent>
+
+            <TabsContent value="providers">
+              <ProviderManager />
             </TabsContent>
 
             <TabsContent value="catalog">

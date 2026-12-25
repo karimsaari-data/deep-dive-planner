@@ -63,8 +63,9 @@ import { Anchor, Satellite } from "lucide-react";
 import { useApneaLevels, type ApneaLevel } from "@/hooks/useApneaLevels";
 import ExternalOutingBadge from "@/components/outings/external/ExternalOutingBadge";
 import ExternalOutingBanner from "@/components/outings/external/ExternalOutingBanner";
-import { useOutingPaymentLink, useOutingProviderCost, useUpdatePaymentStatus } from "@/hooks/useExternalOutings";
-import { clubContribution, formatPrice, PAYMENT_STATUS_LABELS, type PaymentStatus } from "@/lib/externalOuting";
+import ExternalParticipantsExport from "@/components/outings/external/ExternalParticipantsExport";
+import { useExternalProviders, useOutingPaymentLink, useOutingProviderCost, useUpdatePaymentStatus } from "@/hooks/useExternalOutings";
+import { clubContribution, formatPrice, insuranceWarning, PAYMENT_STATUS_LABELS, type PaymentStatus } from "@/lib/externalOuting";
 
 /** Motifs d'annulation proposés en un clic (le champ reste éditable pour un motif libre) */
 const CANCEL_REASONS = [
@@ -139,6 +140,7 @@ const OutingDetail = () => {
   const adminAddParticipant = useAdminAddParticipant();
   const updatePayment = useUpdatePaymentStatus();
   const { data: paymentLink, isSuccess: paymentLinkLoaded } = useOutingPaymentLink(id ?? "", !!outing?.is_external);
+  const { data: externalProviders } = useExternalProviders(!!outing?.is_external);
   const { data: providerCost } = useOutingProviderCost(id ?? "", !!outing?.is_external);
   const { data: directoryMembers } = useMembersForEncadrant();
   const deleteOuting = useDeleteOuting();
@@ -344,6 +346,8 @@ const OutingDetail = () => {
 
   const isPast = outingDate < now;
   const isExternal = outing.is_external === true;
+  const outingProvider = externalProviders?.find((p) => p.id === outing.provider_id);
+  const providerInsuranceWarning = outingProvider ? insuranceWarning(outingProvider.insurance_expiry, new Date(outing.date_time)) : null;
   const price = Number(outing.price_per_person ?? 0);
   const paidReservations = (outing.reservations ?? []).filter((r) => r.payment_status === "regle");
   const confirmedPaidCount = confirmedReservations.filter((r) => r.payment_status === "regle").length;
@@ -714,6 +718,17 @@ const OutingDetail = () => {
               )}
             </div>
             <ExternalOutingBanner outing={outing} />
+            {isExternal && canRemoveParticipant && (
+              <div className="mb-6 flex flex-wrap items-center gap-3">
+                <ExternalParticipantsExport outing={outing} count={confirmedReservations.length} />
+                <p className="text-xs text-muted-foreground">
+                  Données personnelles (téléphones, contacts d'urgence) : à transmettre au prestataire seulement.
+                </p>
+                {!isPast && providerInsuranceWarning && (
+                  <p className="w-full text-sm font-medium text-destructive">{providerInsuranceWarning}</p>
+                )}
+              </div>
+            )}
             {isExternal && (price > 0 || providerCost) && canRemoveParticipant && (
               <div className="mb-6 flex flex-wrap gap-x-6 gap-y-1 rounded-lg border p-4 text-sm">
                 {providerCost && (

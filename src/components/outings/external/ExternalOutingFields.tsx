@@ -7,7 +7,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useCreateExternalProvider, useExternalProviders, type OutingProviderCost } from "@/hooks/useExternalOutings";
 import ExternalRatesEditor from "@/components/outings/external/ExternalRatesEditor";
-import { clubContribution, formatDateOnly, formatPrice, parsePrice, toDateInput, type ExternalOutingErrors, type ExternalOutingValues } from "@/lib/externalOuting";
+import { clubContribution, formatPrice, insuranceWarning, parsePrice, type ExternalOutingErrors, type ExternalOutingValues } from "@/lib/externalOuting";
 
 interface ExternalOutingFieldsProps {
   values: ExternalOutingValues;
@@ -22,6 +22,8 @@ interface ExternalOutingFieldsProps {
   /** Coût déjà enregistré pour la sortie (modification) : prioritaire sur le tarif actuel */
   savedCost?: OutingProviderCost | null;
   maxParticipants?: number;
+  /** Date de la sortie : la RC pro doit la couvrir */
+  outingDate?: Date;
 }
 
 const FieldError = ({ message }: { message?: string }) =>
@@ -38,6 +40,7 @@ const ExternalOutingFields = ({
   canManageRates = false,
   savedCost,
   maxParticipants,
+  outingDate,
 }: ExternalOutingFieldsProps) => {
   const { data: providers, isLoading } = useExternalProviders();
   const createProvider = useCreateExternalProvider();
@@ -64,7 +67,7 @@ const ExternalOutingFields = ({
     setEditingRates(false);
   };
 
-  const insuranceExpired = !!selected?.insurance_expiry && selected.insurance_expiry < toDateInput(new Date());
+  const insuranceMessage = selected ? insuranceWarning(selected.insurance_expiry, outingDate) : null;
   const draftWebsiteInvalid = !!draft.website.trim() && !/^https?:\/\/[^\s<>"']+$/i.test(draft.website.trim());
 
   const saveProvider = () => {
@@ -101,10 +104,10 @@ const ExternalOutingFields = ({
           <div className="flex gap-2">
             <Select value={values.providerId} onValueChange={selectProvider}>
               <SelectTrigger id="ext-provider">
-                <SelectValue placeholder={isLoading ? "Chargement..." : providers?.length ? "Sélectionner un prestataire" : "Aucun prestataire enregistré"} />
+                <SelectValue placeholder={isLoading ? "Chargement..." : providers?.some((p) => p.is_active) ? "Sélectionner un prestataire" : "Aucun prestataire enregistré"} />
               </SelectTrigger>
               <SelectContent>
-                {providers?.map((p) => (
+                {providers?.filter((p) => p.is_active || p.id === values.providerId).map((p) => (
                   <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>
                 ))}
               </SelectContent>
@@ -116,11 +119,7 @@ const ExternalOutingFields = ({
           </div>
         )}
         <FieldError message={errors.providerId} />
-        {insuranceExpired && (
-          <p className="text-sm font-medium text-destructive">
-            Assurance RC pro de ce prestataire expirée depuis le {formatDateOnly(selected!.insurance_expiry!)}.
-          </p>
-        )}
+        {insuranceMessage && <p className="text-sm font-medium text-destructive">{insuranceMessage}</p>}
       </div>
 
       {adding && !lockedProviderName && (

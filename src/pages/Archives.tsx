@@ -20,6 +20,8 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { useUserRole } from "@/hooks/useUserRole";
 import { toast } from "sonner";
+import OutingOriginFilter from "@/components/outings/OutingOriginFilter";
+import { matchesOrigin, type OutingOrigin } from "@/lib/externalOuting";
 import ExternalOutingBadge from "@/components/outings/external/ExternalOutingBadge";
 import EditHistoricalOutingDialog from "@/components/outings/EditHistoricalOutingDialog";
 
@@ -35,6 +37,7 @@ const Archives = () => {
   const [reportDraft, setReportDraft] = useState<string>("");
   const [editingHistoricalOuting, setEditingHistoricalOuting] = useState<any | null>(null);
   const [selectedEncadrant, setSelectedEncadrant] = useState<string>("all");
+  const [originFilter, setOriginFilter] = useState<OutingOrigin>("all");
   const [zoomedPhoto, setZoomedPhoto] = useState<string | null>(null);
   const [openDialog, setOpenDialog] = useState<{ id: string; tab: string } | null>(null);
 
@@ -374,6 +377,7 @@ const Archives = () => {
   const filteredOutings = pastOutings?.filter(outing => {
     // Exclude outings with 0 participants
     if (outing.totalParticipantCount === 0) return false;
+    if (!matchesOrigin(outing, originFilter)) return false;
     
     // Apply search filter
     const matchesSearch = 
@@ -464,6 +468,9 @@ const Archives = () => {
                 ))}
               </SelectContent>
             </Select>
+            {(originFilter !== "all" || pastOutings?.some((o) => o.is_external)) && (
+              <OutingOriginFilter value={originFilter} onChange={setOriginFilter} />
+            )}
             {filteredOutings.length > 0 && (
               <Button 
                 variant="outline" 

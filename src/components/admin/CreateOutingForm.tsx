@@ -484,6 +484,7 @@ const CreateOutingForm = ({ prefilledLocationId, prefilledLocationName, onClose 
                     errors={externalErrors}
                     canManageRates={isOrganizer || isAdmin}
                     maxParticipants={form.watch("max_participants")}
+                  outingDate={form.watch("date")}
                   />
                   <p className="text-sm text-muted-foreground">
                     Vous serez « référent club (inscriptions) », pas encadrant. Vous n'êtes pas inscrit d'office : inscrivez-vous comme les autres si vous participez.

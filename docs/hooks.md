@@ -231,7 +231,7 @@ getAvailableSeasons()  // [2026, 2025, 2024, ...]
 
 ### `useExternalOutings`
 
-Sorties confiées à un prestataire externe : `useExternalProviders`, `useCreateExternalProvider`, `useOutingProviderContact(outingId, enabled)`, `useOutingPaymentLink(outingId, enabled)`, `useUpdatePaymentStatus`.
+Sorties confiées à un prestataire externe : `useExternalProviders`, `useCreateExternalProvider`, `useSaveProvider`, `useProviderStats` (administrateurs), `fetchParticipantsExport(outingId)`, `useOutingProviderContact(outingId, enabled)`, `useOutingPaymentLink(outingId, enabled)`, `useUpdatePaymentStatus`.
 
 **Tables :** `external_providers`, `outing_payment_links`, `reservations`
 

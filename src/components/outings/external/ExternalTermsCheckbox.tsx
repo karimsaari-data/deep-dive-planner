@@ -35,6 +35,10 @@ const ExternalTermsCheckbox = ({ outing, checked, onCheckedChange }: ExternalTer
           {outing.external_conditions && (
             <p className="whitespace-pre-wrap">Conditions : {outing.external_conditions}</p>
           )}
+          <p>
+            Vos nom, téléphone, niveau d'apnée et contact d'urgence peuvent être transmis au prestataire pour
+            l'organisation et la sécurité de la sortie.
+          </p>
       <div className="flex items-start gap-3">
         <Checkbox id={id} checked={checked} onCheckedChange={(v) => onCheckedChange(v === true)} className="mt-0.5" />
         <Label htmlFor={id} className="cursor-pointer font-medium leading-snug">
