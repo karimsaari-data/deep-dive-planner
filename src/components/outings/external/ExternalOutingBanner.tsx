@@ -28,6 +28,9 @@ const ExternalOutingBanner = ({ outing }: { outing: Outing }) => {
 
       <dl className="mt-3 space-y-1 border-t border-orange-300 pt-3 dark:border-orange-800">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+          {contact?.photo && (
+            <img src={contact.photo} alt={`Photo de ${contact.contact_name || outing.provider_name}`} className="h-16 w-16 rounded-full border-2 border-orange-300 object-cover" />
+          )}
           <dt className="font-semibold">Prestataire : {outing.provider_name}</dt>
           {contact?.contact_name && (
             <dd className="flex items-center gap-1"><User className="h-3.5 w-3.5" />{contact.contact_name}</dd>

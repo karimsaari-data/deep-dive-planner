@@ -149,3 +149,18 @@ export const externalCancellationNotice = (
   parts.push("Une réinscription demandera d'accepter à nouveau l'avertissement et vous placera en fin de liste.");
   return parts.join(" ");
 };
+
+/** Vignette carrée (JPEG en data URI) enregistrée dans la fiche du prestataire. */
+export const toPhotoThumbnail = async (file: File, size = 192): Promise<string> => {
+  const bitmap = await createImageBitmap(file);
+  const side = Math.min(bitmap.width, bitmap.height);
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("Image illisible");
+  // Portrait : cadrage au tiers haut, où se trouve le visage
+  ctx.drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 3, side, side, 0, 0, size, size);
+  bitmap.close();
+  return canvas.toDataURL("image/jpeg", 0.8);
+};
