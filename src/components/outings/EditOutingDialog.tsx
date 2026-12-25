@@ -25,6 +25,16 @@ import {
 import { useUpdateOuting, Outing, OutingType } from "@/hooks/useOutings";
 import { useLocations } from "@/hooks/useLocations";
 import { cn } from "@/lib/utils";
+import { useUserRole } from "@/hooks/useUserRole";
+import { useOutingPaymentLink } from "@/hooks/useExternalOutings";
+import ExternalOutingFields from "@/components/outings/external/ExternalOutingFields";
+import {
+  EMPTY_EXTERNAL_VALUES,
+  toExternalColumns,
+  validateExternalOuting,
+  type ExternalOutingErrors,
+  type ExternalOutingValues,
+} from "@/lib/externalOuting";
 
 const editOutingSchema = z.object({
   title: z.string().min(3, "Le titre doit faire au moins 3 caractères").max(100),
@@ -72,6 +82,12 @@ const EditOutingDialog = ({ outing }: EditOutingDialogProps) => {
   const { data: locations } = useLocations();
   const [coverImageUrl, setCoverImageUrl] = useState<string | null>((outing as any).cover_image_url ?? null);
   const [isUploadingCover, setIsUploadingCover] = useState(false);
+  const { isOrganizer, isAdmin } = useUserRole();
+  const canEditLink = isOrganizer || isAdmin;
+  const { data: paymentLink, isSuccess: paymentLinkLoaded } = useOutingPaymentLink(outing.id, open && !!outing.is_external);
+  const [externalValues, setExternalValues] = useState<ExternalOutingValues>(EMPTY_EXTERNAL_VALUES);
+  const [externalErrors, setExternalErrors] = useState<ExternalOutingErrors>({});
+  const hasRegistrants = (outing.reservations ?? []).some((r) => r.status !== "annulé");
 
   const handleCoverUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -150,6 +166,25 @@ const EditOutingDialog = ({ outing }: EditOutingDialogProps) => {
     }
   }, [open, outing]);
 
+  useEffect(() => {
+    if (!open || !outing.is_external) return;
+    setExternalErrors({});
+    setExternalValues((current) => ({
+      ...current,
+      providerId: outing.provider_id ?? "",
+      price: outing.price_per_person != null ? String(outing.price_per_person).replace(".", ",") : "",
+      paymentDeadline: outing.payment_deadline ?? "",
+      cancellationDeadline: outing.cancellation_deadline ?? "",
+      conditions: outing.external_conditions ?? "",
+    }));
+  }, [open, outing]);
+
+  useEffect(() => {
+    if (open && paymentLinkLoaded) {
+      setExternalValues((current) => ({ ...current, helloassoUrl: paymentLink ?? "" }));
+    }
+  }, [open, paymentLinkLoaded, paymentLink]);
+
   const selectedLocationId = form.watch("location_id");
 
   const handleLocationChange = (locationId: string) => {
@@ -161,6 +196,15 @@ const EditOutingDialog = ({ outing }: EditOutingDialogProps) => {
   };
 
   const onSubmit = (data: EditOutingFormData) => {
+    if (outing.is_external) {
+      const errors = validateExternalOuting(externalValues, data.date);
+      setExternalErrors(errors);
+      if (Object.keys(errors).length > 0) {
+        toast.error("Vérifiez les informations du prestataire");
+        return;
+      }
+    }
+
     const startDateTime = new Date(data.date);
     const [startHours, startMinutes] = data.startTime.split(":").map(Number);
     startDateTime.setHours(startHours, startMinutes);
@@ -186,6 +230,11 @@ const EditOutingDialog = ({ outing }: EditOutingDialogProps) => {
         outing_type: data.outing_type as OutingType,
         max_participants: data.max_participants,
         cover_image_url: coverImageUrl,
+        ...(outing.is_external && {
+          ...toExternalColumns(externalValues),
+          // Lien laissé intact s'il n'a pas pu être lu ou si l'utilisateur ne peut pas le modifier
+          helloasso_url: canEditLink && paymentLinkLoaded ? externalValues.helloassoUrl.trim() || null : undefined,
+        }),
       },
       {
         onSuccess: () => {
@@ -248,6 +297,18 @@ const EditOutingDialog = ({ outing }: EditOutingDialogProps) => {
                 </FormItem>
               )}
             />
+
+            {outing.is_external && (
+              <div className="rounded-lg border-2 border-orange-500 p-4">
+                <ExternalOutingFields
+                  values={externalValues}
+                  onChange={setExternalValues}
+                  errors={externalErrors}
+                  lockedProviderName={hasRegistrants ? outing.provider_name : null}
+                  canEditLink={canEditLink}
+                />
+              </div>
+            )}
 
             {/* Image de couverture (optionnelle) */}
             <FormItem>

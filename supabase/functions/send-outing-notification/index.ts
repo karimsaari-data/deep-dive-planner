@@ -40,9 +40,36 @@ async function sendEmail(to: string, toName: string, subject: string, html: stri
   return { success: true, messageId: data.messageId };
 }
 
+const escapeHtml = (value: unknown) =>
+  String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+
+// Colonne `date` : formatée en UTC pour ne pas changer de jour
+const dayFr = (date: string) =>
+  new Date(`${date}T00:00:00Z`).toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+
+const priceFr = (price: unknown) =>
+  Number(price).toLocaleString("fr-FR", { style: "currency", currency: "EUR" });
+
+// Sortie prestataire : même texte que src/lib/externalOuting.ts (à modifier ensemble)
+function externalDisclaimerHtml(outing: any): string {
+  const provider = escapeHtml(outing.provider_name || "un prestataire externe");
+  return `
+    <div style="border:2px solid #ea580c;background:#fff7ed;padding:12px 16px;margin:16px 0;">
+      <p><strong>⚠️ SORTIE PRESTATAIRE EXTERNE</strong></p>
+      <p><strong>Sortie organisée et encadrée par ${provider}. Team Oxygen n'assure ni l'encadrement ni la sécurité. Cette sortie n'est pas couverte par l'assurance de l'association. Vérifiez vos garanties personnelles et celles du prestataire.</strong></p>
+      ${Number(outing.price_per_person ?? 0) > 0 ? `<p>Le règlement est collecté par Team Oxygen via HelloAsso pour le compte de ${provider}, qui reste seul responsable de l'encadrement et de la sécurité.</p>` : ""}
+      <p>La licence et l'assurance FSGT sont exigées par le règlement du club pour s'inscrire. Cela ne signifie pas qu'elles couvrent cette sortie.</p>
+    </div>`;
+}
+
 interface NotificationRequest {
   outingId: string;
-  type: "cancellation" | "reminder" | "removal";
+  type: "cancellation" | "reminder" | "removal" | "external_acceptance";
   reason?: string;
   targetUserId?: string;
 }
@@ -149,6 +176,51 @@ const handler = async (req: Request): Promise<Response> => {
 
     console.log(`Processing ${type} notification for outing: ${outingId} by user ${user.id}`);
 
+    // Participant ajouté par le référent à une sortie prestataire : il doit accepter lui-même l'avertissement
+    if (type === "external_acceptance") {
+      if (!outing.is_external || !targetUserId) {
+        return new Response(
+          JSON.stringify({ error: "Notification réservée à un participant d'une sortie prestataire" }),
+          { status: 400, headers: { "Content-Type": "application/json", ...corsHeaders } }
+        );
+      }
+
+      const { data: pending } = await supabase
+        .from("reservations")
+        .select("id, external_terms_accepted_at, profile:profiles(email, first_name, last_name)")
+        .eq("outing_id", outingId)
+        .eq("user_id", targetUserId)
+        .eq("status", "en_attente")
+        .maybeSingle();
+      const target = pending?.profile as any;
+      if (!pending || pending.external_terms_accepted_at || !target?.email) {
+        return new Response(
+          JSON.stringify({ error: "Aucune acceptation en attente pour ce participant" }),
+          { status: 404, headers: { "Content-Type": "application/json", ...corsHeaders } }
+        );
+      }
+
+      await sendEmail(
+        target.email,
+        `${target.first_name} ${target.last_name}`,
+        `✋ Action requise : ${outing.title}`,
+        `
+          <h1>Confirmez votre place</h1>
+          <p>Bonjour ${escapeHtml(target.first_name)},</p>
+          <p>Le référent club vous a ajouté(e) à la sortie <strong>${escapeHtml(outing.title)}</strong> (${new Date(outing.date_time).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "Europe/Paris" })}).</p>
+          ${externalDisclaimerHtml(outing)}
+          ${Number(outing.price_per_person ?? 0) > 0 ? `<p><strong>Prix : ${priceFr(outing.price_per_person)} par personne</strong>${outing.payment_deadline ? `, à régler avant le ${dayFr(outing.payment_deadline)}` : ""}. Ne réglez rien avant la confirmation de votre place.</p>` : ""}
+          <p><strong>Votre place n'est pas encore confirmée.</strong> Ouvrez la page de la sortie dans l'application, lisez l'avertissement et acceptez-le. Si vous ne souhaitez pas participer, annulez l'inscription depuis la même page.</p>
+          <p>L'équipe Team Oxygen</p>
+        `
+      );
+
+      return new Response(
+        JSON.stringify({ success: true, notified: 1 }),
+        { status: 200, headers: { "Content-Type": "application/json", ...corsHeaders } }
+      );
+    }
+
     // Single-participant removal (e.g. not selected in a lottery draw)
     if (type === "removal") {
       if (!targetUserId) {
@@ -160,7 +232,7 @@ const handler = async (req: Request): Promise<Response> => {
 
       const { data: reservation, error: resError } = await supabase
         .from("reservations")
-        .select(`id, status, profile:profiles(email, first_name, last_name)`)
+        .select(`id, status, payment_status, profile:profiles(email, first_name, last_name)`)
         .eq("outing_id", outingId)
         .eq("user_id", targetUserId)
         .in("status", ["confirmé", "en_attente"])
@@ -208,6 +280,7 @@ const handler = async (req: Request): Promise<Response> => {
           <h1>Concernant votre inscription</h1>
           <p>Bonjour ${profile.first_name},</p>
           <p>${reason || defaultMessage}</p>
+          ${reservation.payment_status === "regle" ? "<p>Votre règlement est enregistré : le référent club vous contactera pour le remboursement.</p>" : ""}
           <p>Nous espérons vous retrouver lors d'une prochaine sortie !</p>
           <p>L'équipe Team Oxygen</p>
         `;
@@ -231,6 +304,7 @@ const handler = async (req: Request): Promise<Response> => {
       .select(`
         id,
         status,
+        payment_status,
         profile:profiles(email, first_name, last_name)
       `)
       .eq("outing_id", outingId)
@@ -268,6 +342,7 @@ const handler = async (req: Request): Promise<Response> => {
           <h1>Sortie annulée</h1>
           <p>Bonjour ${profile.first_name},</p>
           ${buildCancellationBody(reason, outing.title, dateFormatted)}
+          ${reservation.payment_status === "regle" ? "<p>Votre règlement est enregistré : le référent club vous contactera pour le remboursement.</p>" : ""}
           <p>Lieu : ${outing.location_details?.name || outing.location}</p>
           <p>Nous espérons vous retrouver lors d'une prochaine sortie !</p>
           <p>L'équipe Team Oxygen</p>
@@ -281,6 +356,7 @@ const handler = async (req: Request): Promise<Response> => {
             <li><strong>Lieu :</strong> ${outing.location_details?.name || outing.location}</li>
             ${outing.location_details?.address ? `<li><strong>Adresse :</strong> ${outing.location_details.address}</li>` : ""}
           </ul>
+          ${outing.is_external ? externalDisclaimerHtml(outing) : `
           <h2>⚠️ Rappels de sécurité AIDA</h2>
           <ul>
             <li>Ne jamais pratiquer l'apnée seul</li>
@@ -288,7 +364,7 @@ const handler = async (req: Request): Promise<Response> => {
             <li>Respecter les temps de récupération entre les apnées</li>
             <li>S'hydrater correctement avant et après la session</li>
             <li>Signaler tout malaise ou fatigue à l'encadrant</li>
-          </ul>
+          </ul>`}
           <p>En cas d'empêchement, merci d'annuler votre inscription dès que possible pour libérer une place.</p>
           <p>À demain !</p>
           <p>L'équipe Team Oxygen</p>
@@ -301,6 +377,40 @@ const handler = async (req: Request): Promise<Response> => {
       } catch (emailError) {
         console.error(`Failed to send email to ${profile.email}:`, emailError);
         emailResults.push({ email: profile.email, success: false, error: String(emailError) });
+      }
+    }
+
+    // Sortie prestataire annulée : elle disparaît de l'application, le référent garde donc par mail
+    // la liste de tous les règlements à rembourser (y compris les désistements antérieurs).
+    if (type === "cancellation" && outing.is_external && outing.organizer_id) {
+      try {
+        const { data: paid } = await supabase
+          .from("reservations")
+          .select("profile:profiles(first_name, last_name)")
+          .eq("outing_id", outingId)
+          .eq("payment_status", "regle");
+        const { data: referent } = await supabase
+          .from("profiles")
+          .select("email, first_name, last_name")
+          .eq("id", outing.organizer_id)
+          .maybeSingle();
+        if (paid?.length && referent?.email) {
+          await sendEmail(
+            referent.email,
+            `${referent.first_name} ${referent.last_name}`,
+            `💳 ${paid.length} remboursement(s) à traiter : ${outing.title}`,
+            `
+              <h1>Remboursements à traiter</h1>
+              <p>Bonjour ${escapeHtml(referent.first_name)},</p>
+              <p>La sortie <strong>${escapeHtml(outing.title)}</strong> (${dateFormatted}) est annulée. Règlements enregistrés (${priceFr(outing.price_per_person ?? 0)} par personne) :</p>
+              <ul>${paid.map((r: any) => `<li>${escapeHtml(`${r.profile?.first_name ?? ""} ${r.profile?.last_name ?? ""}`.trim())}</li>`).join("")}</ul>
+              <p>Les remboursements se font dans HelloAsso. Conservez ce message : la sortie n'est plus consultable dans l'application.</p>
+              <p>L'équipe Team Oxygen</p>
+            `
+          );
+        }
+      } catch (refundError) {
+        console.error("Failed to send refund list:", refundError);
       }
     }
 

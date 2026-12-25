@@ -19,6 +19,11 @@ export const usePOSSGenerator = () => {
       return;
     }
 
+    if (outing.is_external) {
+      toast.error("Le POSS ne s'applique pas à une sortie prestataire.");
+      return;
+    }
+
     try {
       toast.info("Génération du POSS en cours...");
 

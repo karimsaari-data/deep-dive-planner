@@ -67,7 +67,7 @@ serve(async (req) => {
     // Validate outing exists
     const { data: outing, error: outingError } = await supabase
       .from("outings")
-      .select("id, organizer_id, is_deleted")
+      .select("id, organizer_id, is_deleted, is_external")
       .eq("id", outingId)
       .maybeSingle();
 
@@ -108,8 +108,9 @@ serve(async (req) => {
     const confirmed = (reservations ?? []).filter((r) => r.status === "confirmé");
     const waitlist = (reservations ?? []).filter((r) => r.status === "en_attente");
 
-    // Ensure organizer is present in confirmed list (older outings may not auto-register organizer)
-    if (outing.organizer_id) {
+    // Ensure organizer is present in confirmed list (older outings may not auto-register organizer).
+    // Sortie prestataire : le référent club n'est participant que s'il s'est inscrit lui-même.
+    if (outing.organizer_id && !outing.is_external) {
       const organizerAlreadyPresent = confirmed.some(
         (r) => r.user_id === outing.organizer_id
       );

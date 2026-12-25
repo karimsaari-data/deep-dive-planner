@@ -638,7 +638,7 @@ const slideLevels = (pptx: PptxGenJS, data: PDFReportData, year: number) => {
   addTitle(
     slide,
     `Niveaux des adhérents ${year}`,
-    `Niveau selon le nombre de sorties ${formatPeriod(stats)} (application en service depuis mai) · ${total} adhérents saison ${stats.seasonYear - 1}-${stats.seasonYear} · dont ${active} actifs`,
+    `Niveau selon le nombre de sorties ${formatPeriod(stats)} (application en service depuis mai) · ${total} adhérents saison ${stats.seasonYear - 1}-${stats.seasonYear} · dont ${active} actifs · sorties avec prestataire externe incluses`,
     "Adhérents"
   );
 

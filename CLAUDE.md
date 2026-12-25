@@ -143,6 +143,10 @@ git push origin fix/mon-correctif
 - Chaque merge sur main déclenche un déploiement automatique sur **Vercel**
 - Tester sur la preview Vercel de la PR avant de merger si possible
 
+## Sorties prestataire (`outings.is_external`)
+
+Sorties encadrées et assurées par un prestataire externe, pas par le club. Règles détaillées dans `docs/REFERENCE.md`. À respecter : jamais d'encadrant, POSS, palanquée ni fiche de sécurité du club ; avertissement accepté par le participant lui-même ; exclues des statistiques d'activité du club mais comptées pour l'adhérent. Toute nouvelle statistique de sorties doit filtrer `is_external`.
+
 ## Rapport AG PowerPoint — trame de référence
 
 Trame validée par le club (fichier `Rapport_AG_TeamOxygen_2026.pptx`, fourni par l'utilisateur ; **non versionné** : il contient noms et photos de membres, le dépôt est public). Le PowerPoint est généré côté navigateur par `src/components/pdf/buildPptx.ts` (pptxgenjs) depuis l'onglet Admin « Rapport AG ». Toute évolution doit rester fidèle à cette trame.

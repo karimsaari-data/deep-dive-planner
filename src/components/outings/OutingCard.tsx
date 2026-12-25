@@ -19,6 +19,9 @@ import WeatherBadge from "@/components/weather/WeatherBadge";
 import ParticipantPhotoDialog from "@/components/participants/ParticipantPhotoDialog";
 import { formatFullName } from "@/lib/formatName";
 import { useMissingLicenseUserIds } from "@/hooks/useLicenseStatus";
+import ExternalOutingBadge from "@/components/outings/external/ExternalOutingBadge";
+import ExternalTermsCheckbox from "@/components/outings/external/ExternalTermsCheckbox";
+import { externalCancellationNotice, formatPrice } from "@/lib/externalOuting";
 
 interface CarpoolInfo {
   carpool_count: number;
@@ -64,6 +67,7 @@ const OutingCard = ({ outing, carpoolInfo }: OutingCardProps) => {
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [carpoolOption, setCarpoolOption] = useState<CarpoolOption>("none");
   const [carpoolSeats, setCarpoolSeats] = useState(1);
+  const [termsAccepted, setTermsAccepted] = useState(false);
   const [selectedParticipant, setSelectedParticipant] = useState<{
     firstName: string;
     lastName: string;
@@ -103,6 +107,9 @@ const OutingCard = ({ outing, carpoolInfo }: OutingCardProps) => {
   const userReservation = outing.reservations?.find((r) => r.user_id === user?.id && r.status !== "annulé");
   const isRegistered = !!userReservation;
   const isWaitlisted = userReservation?.status === "en_attente";
+  const isExternal = outing.is_external === true;
+  const price = Number(outing.price_per_person ?? 0);
+  const needsAcceptance = isExternal && isWaitlisted && !userReservation?.external_terms_accepted_at;
   const spotsLeft = outing.max_participants - currentParticipants;
   const waitlistCount = outing.waitlist_count ?? 0;
   const isPOSSLocked = outing.is_poss_locked === true;
@@ -121,18 +128,21 @@ const OutingCard = ({ outing, carpoolInfo }: OutingCardProps) => {
   const handleRegister = () => {
     if (!user) return;
     createReservation.mutate(
-      { outingId: outing.id, carpoolOption, carpoolSeats },
+      { outingId: outing.id, carpoolOption, carpoolSeats, externalTermsAccepted: termsAccepted },
       {
         onSuccess: () => {
           setIsDialogOpen(false);
           setCarpoolOption("none");
           setCarpoolSeats(0);
+          setTermsAccepted(false);
         },
       }
     );
   };
 
   const handleCancel = () => {
+    const notice = externalCancellationNotice(outing, userReservation?.payment_status);
+    if (notice && !window.confirm(`Annuler votre inscription ?\n\n${notice}`)) return;
     cancelReservation.mutate(outing.id);
   };
 
@@ -156,7 +166,8 @@ const OutingCard = ({ outing, carpoolInfo }: OutingCardProps) => {
         <div className={cn("absolute top-3 left-3 flex h-10 w-10 items-center justify-center rounded-xl shadow-lg", typeColors[outing.outing_type])}>
           <Icon className="h-5 w-5" />
         </div>
-        <div className="absolute top-3 right-3 flex items-center gap-2">
+        <div className="absolute top-3 right-3 flex max-w-[75%] flex-wrap items-center justify-end gap-2">
+          {isExternal && <ExternalOutingBadge className="shadow-lg" />}
           {isPOSSLocked && (
             <Badge className="bg-amber-600 text-white text-xs shadow-lg gap-1">
               <Lock className="h-3 w-3" />
@@ -244,7 +255,22 @@ const OutingCard = ({ outing, carpoolInfo }: OutingCardProps) => {
             />
           </div>
 
-          {(outing.organizer || (outing.co_instructors && outing.co_instructors.length > 0)) && (
+          {isExternal && (
+            <div className="rounded-md border border-orange-400 bg-orange-50 p-2 text-xs text-orange-950 dark:bg-orange-950/30 dark:text-orange-100">
+              <p className="font-semibold">Encadrée par {outing.provider_name}, pas par le club</p>
+              <p>Non couverte par l'assurance de l'association</p>
+              {price > 0 && <p className="mt-1 font-semibold">{formatPrice(price)} par personne</p>}
+            </div>
+          )}
+
+          {isExternal && outing.organizer && (
+            <div className="flex items-center gap-2 text-muted-foreground">
+              <User className="h-4 w-4 text-primary" />
+              <span>Référent club : {formatFullName(outing.organizer.first_name, outing.organizer.last_name)}</span>
+            </div>
+          )}
+
+          {!isExternal && (outing.organizer || (outing.co_instructors && outing.co_instructors.length > 0)) && (
             <div className="flex flex-col gap-1">
               <div className="flex items-center gap-2 text-muted-foreground">
                 <User className="h-4 w-4 text-primary" />
@@ -407,10 +433,20 @@ const OutingCard = ({ outing, carpoolInfo }: OutingCardProps) => {
         ) : user ? (
           isRegistered ? (
             <div className="flex w-full flex-col gap-2">
-              {isWaitlisted && (
+              {isWaitlisted && !needsAcceptance && (
                 <Badge variant="outline" className="w-fit bg-amber-500/10 text-amber-600">
                   En liste d'attente
                 </Badge>
+              )}
+              {needsAcceptance && (
+                <Button variant="ocean" className="w-full" asChild>
+                  <Link to={`/outing/${outing.id}`}>Accepter l'avertissement pour confirmer</Link>
+                </Button>
+              )}
+              {isExternal && price > 0 && userReservation?.status === "confirmé" && (userReservation.payment_status ?? "a_regler") === "a_regler" && (
+                <Button variant="ocean" className="w-full" asChild>
+                  <Link to={`/outing/${outing.id}`}>Régler ma place ({formatPrice(price)})</Link>
+                </Button>
               )}
               <Button
                 variant="outline"
@@ -432,7 +468,7 @@ const OutingCard = ({ outing, carpoolInfo }: OutingCardProps) => {
                   {isFull ? "Liste d'attente" : "S'inscrire"}
                 </Button>
               </DialogTrigger>
-              <DialogContent>
+              <DialogContent className="max-h-[90vh] overflow-y-auto">
                 <DialogHeader>
                   <DialogTitle>Inscription à la sortie</DialogTitle>
                 </DialogHeader>
@@ -488,6 +524,10 @@ const OutingCard = ({ outing, carpoolInfo }: OutingCardProps) => {
                     </div>
                   )}
 
+                  {isExternal && (
+                    <ExternalTermsCheckbox outing={outing} checked={termsAccepted} onCheckedChange={setTermsAccepted} />
+                  )}
+
                   {ownLicenseMissing && (
                     <p className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
                       Une licence active est requise pour vous inscrire. Déposez votre licence depuis votre profil, rubrique « Ma licence ».
@@ -504,7 +544,7 @@ const OutingCard = ({ outing, carpoolInfo }: OutingCardProps) => {
                     variant="ocean"
                     className="w-full"
                     onClick={handleRegister}
-                    disabled={createReservation.isPending}
+                    disabled={createReservation.isPending || (isExternal && !termsAccepted)}
                   >
                     {createReservation.isPending
                       ? "Inscription..."

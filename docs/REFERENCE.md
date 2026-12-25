@@ -111,7 +111,9 @@ Pas de suite de tests automatisés — valider via `npm run build` + `npm run li
 | Table | Description |
 |-------|-------------|
 | `profiles` | Utilisateurs (liés auth Supabase) |
-| `outings` | Sorties club |
+| `outings` | Sorties club ; `is_external = true` : sortie confiée à un prestataire (prix, échéances, conditions) |
+| `external_providers` | Prestataires externes (coordonnées, SIRET, assurance RC pro) |
+| `outing_payment_links` | Lien HelloAsso d'une sortie prestataire, lisible par le staff et les inscrits confirmés seulement |
 | `reservations` | Inscriptions membres aux sorties |
 | `club_members_directory` | Annuaire membres (indépendant des comptes app) |
 | `membership_yearly_status` | Statut adhésion par membre par saison |
@@ -160,12 +162,22 @@ Synchronisation vers les tables `dim_*` / `fait_*` via triggers `SECURITY DEFINE
 
 > Schéma complet des colonnes → [`powerbi/database_schema.md`](../powerbi/database_schema.md)
 
+### Sorties prestataire (`outings.is_external`)
+
+- Le créateur est « référent club (inscriptions) » : jamais encadrant, jamais inscrit d'office.
+- L'avertissement doit être accepté par le participant lui-même (`reservations.external_terms_accepted_at` / `_version`), contrôle en base. Texte et version : `src/lib/externalOuting.ts`, repris dans les fonctions `send-*` (à modifier ensemble).
+- Interdits en base : POSS, palanquées, co-encadrants. Marqueur et prestataire figés dès le premier inscrit.
+- Règlement pointé à la main (`payment_status` : `a_regler`, `regle`, `rembourse`) par le référent ou un administrateur.
+- Statistiques : comptées pour l'adhérent (compteur, niveau), exclues de l'activité du club (nombre de sorties, participation, sites, encadrement).
+
 ### RPC functions
 
 | Fonction | Usage | SECURITY |
 |----------|-------|----------|
 | `get_trombinoscope_members()` | Liste membres pour trombinoscope et sélection encadrant | DEFINER |
 | `is_current_user_encadrant()` | Vérifie si l'user courant est encadrant | DEFINER |
+| `create_external_outing(p_outing, p_helloasso_url)` | Crée une sortie prestataire (sans inscrire le créateur) | DEFINER |
+| `get_outing_provider_contact(p_outing_id)` | Coordonnées du prestataire visibles des membres | DEFINER |
 
 ---
 
@@ -206,7 +218,7 @@ Notifie tous les inscrits (confirmés + attente) d'une annulation ou d'un rappel
 
 ```json
 POST /send-outing-notification
-{ "outingId": "uuid", "type": "cancellation" | "reminder", "reason": "..." }
+{ "outingId": "uuid", "type": "cancellation" | "reminder" | "removal" | "external_acceptance", "reason": "...", "targetUserId": "uuid" }
 // { "success": true, "notified": 12, "total": 12, "results": [...] }
 ```
 
@@ -243,7 +255,7 @@ POST /send-test-email
 
 ### `get-outing-participants`
 
-Retourne `confirmed` + `waitlist` d'une sortie via service role (bypass RLS). Injecte l'organisateur en tête de `confirmed` s'il n'a pas de réservation explicite.
+Retourne `confirmed` + `waitlist` d'une sortie via service role (bypass RLS). Injecte l'organisateur en tête de `confirmed` s'il n'a pas de réservation explicite (sauf sortie prestataire).
 
 **Auth :** JWT utilisateur | **verify_jwt :** true
 
@@ -572,7 +584,7 @@ Connexion via **PostgreSQL connector** (Import mode) — rôle `powerbi_reader`.
 | `dim_compte` | `profiles` |
 | `calendrier` | statique (table de dates enrichie) |
 | `fait_adhesion` | `membership_yearly_status` |
-| `fait_participation` | `reservations` + `outings` |
+| `fait_participation` | `reservations` + `outings` (`sortie_prestataire` = sortie hors encadrement club) |
 | `fait_participation_historique` | `historical_outing_participants` |
 | `fait_vote` | `votes` |
 | `fait_covoiturage` | `carpools` |
@@ -587,6 +599,7 @@ Connexion via **PostgreSQL connector** (Import mode) — rôle `powerbi_reader`.
 | `dim_saison[est_saison_courante]` incohérent | Utiliser `MAXX(ALL(fait_adhesion), saison_id)` |
 | `dim_membre[est_encadrant_saison_courante]` peu fiable | Utiliser `fait_adhesion[is_encadrant]` par saison |
 | Relations `fait_adhesion/fait_vote → calendrier` inactives | Utiliser `USERELATIONSHIP()` |
+| `fait_participation` inclut les sorties prestataire | Filtrer `sortie_prestataire = FALSE()` pour l'activité du club |
 | `fait_vote[options_choisies]` contient des UUIDs | Utiliser `fait_vote[option_label]` (calculé par trigger) |
 
 > Détail complet → [`powerbi/database_schema.md`](../powerbi/database_schema.md) et [`powerbi/mesures_dax.md`](../powerbi/mesures_dax.md)

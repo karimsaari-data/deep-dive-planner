@@ -4,7 +4,7 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useQuery } from "@tanstack/react-query";
-import { CalendarIcon, Plus, Share2, Check, Copy, ShieldAlert, Car, Minus, Ship, Footprints, MapPin, Users, X, ImagePlus, Loader2, Trash2 } from "lucide-react";
+import { CalendarIcon, Plus, Share2, Check, Copy, ShieldAlert, Car, Minus, Ship, Footprints, MapPin, Users, X, ImagePlus, Loader2, Trash2, Handshake } from "lucide-react";
 import { format } from "date-fns";
 import { fr } from "date-fns/locale";
 import { Button } from "@/components/ui/button";
@@ -20,6 +20,13 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } f
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Label } from "@/components/ui/label";
 import { useCreateOuting, OutingType } from "@/hooks/useOutings";
+import ExternalOutingFields from "@/components/outings/external/ExternalOutingFields";
+import {
+  EMPTY_EXTERNAL_VALUES,
+  toExternalColumns,
+  validateExternalOuting,
+  type ExternalOutingErrors,
+} from "@/lib/externalOuting";
 import { useMembersForEncadrant } from "@/hooks/useMembersForEncadrant";
 import { useLocations } from "@/hooks/useLocations";
 import { useBoats } from "@/hooks/useBoats";
@@ -72,7 +79,7 @@ const CreateOutingForm = ({ prefilledLocationId, prefilledLocationName, onClose 
   const [showShareDialog, setShowShareDialog] = useState(false);
   const [linkCopied, setLinkCopied] = useState(false);
   const [userApneaLevel, setUserApneaLevel] = useState<string | null>(null);
-  const [maxParticipantsLimit, setMaxParticipantsLimit] = useState<number>(100);
+  const [encadrementLimit, setMaxParticipantsLimit] = useState<number>(100);
   const [locationOpen, setLocationOpen] = useState(false);
   const [locationSearch, setLocationSearch] = useState(prefilledLocationName || "");
   const [selectedCoInstructors, setSelectedCoInstructors] = useState<{ id: string; first_name: string; last_name: string }[]>([]);
@@ -84,6 +91,9 @@ const CreateOutingForm = ({ prefilledLocationId, prefilledLocationName, onClose 
   const { data: clubMembers } = useMembersForEncadrant();
   const [coverImageUrl, setCoverImageUrl] = useState<string | null>(null);
   const [isUploadingCover, setIsUploadingCover] = useState(false);
+  const [isExternal, setIsExternal] = useState(false);
+  const [externalValues, setExternalValues] = useState(EMPTY_EXTERNAL_VALUES);
+  const [externalErrors, setExternalErrors] = useState<ExternalOutingErrors>({});
 
   const handleCoverUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -156,6 +166,23 @@ const CreateOutingForm = ({ prefilledLocationId, prefilledLocationName, onClose 
       boat_id: undefined,
     },
   });
+
+  // Sortie prestataire : aucun encadrant du club, donc pas de plafond lié à un niveau
+  const maxParticipantsLimit = isExternal ? 100 : encadrementLimit;
+
+  const handleExternalToggle = (checked: boolean) => {
+    setIsExternal(checked);
+    setExternalErrors({});
+    if (checked) {
+      form.setValue("is_invite_only", false);
+      form.setValue("boat_id", undefined);
+      form.setValue("carpool_option", "none");
+      setSelectedInvitees([]);
+      setSelectedCoInstructors([]);
+    } else if (form.getValues("max_participants") > encadrementLimit) {
+      form.setValue("max_participants", encadrementLimit);
+    }
+  };
 
   const carpoolOption = form.watch("carpool_option");
   const carpoolSeats = form.watch("carpool_seats") || 1;
@@ -280,13 +307,13 @@ const CreateOutingForm = ({ prefilledLocationId, prefilledLocationName, onClose 
 
       setMaxParticipantsLimit(total);
       const currentMax = form.getValues("max_participants");
-      if (currentMax > total) {
+      if (!isExternal && currentMax > total) {
         form.setValue("max_participants", total);
       }
     };
 
     recalculateLimit();
-  }, [user, form, apneaLevels, isOrganizer, isAdmin, roleLoading, selectedCoInstructors]);
+  }, [user, form, apneaLevels, isOrganizer, isAdmin, roleLoading, selectedCoInstructors, isExternal]);
 
   // Pre-fill location when props change
   useEffect(() => {
@@ -306,6 +333,15 @@ const CreateOutingForm = ({ prefilledLocationId, prefilledLocationName, onClose 
   });
 
   const onSubmit = (data: OutingFormData) => {
+    if (isExternal) {
+      const errors = validateExternalOuting(externalValues, data.date);
+      setExternalErrors(errors);
+      if (Object.keys(errors).length > 0) {
+        toast.error("Vérifiez les informations du prestataire");
+        return;
+      }
+    }
+
     const startDateTime = new Date(data.date);
     const [startHours, startMinutes] = data.startTime.split(":").map(Number);
     startDateTime.setHours(startHours, startMinutes);
@@ -342,12 +378,16 @@ const CreateOutingForm = ({ prefilledLocationId, prefilledLocationName, onClose 
         carpool_seats: data.carpool_seats,
         dive_mode: isNaturalEnvironment ? data.dive_mode : undefined,
         boat_id: isNaturalEnvironment && data.dive_mode === "boat" ? data.boat_id : undefined,
+        ...(isExternal && {
+          cover_image_url: coverImageUrl,
+          external: { ...toExternalColumns(externalValues), helloasso_url: externalValues.helloassoUrl.trim() || null },
+        }),
       },
       {
         onSuccess: async (newOuting) => {
           form.reset();
           if (newOuting?.id) {
-            if (coverImageUrl) {
+            if (coverImageUrl && !isExternal) {
               await supabase
                 .from("outings")
                 .update({ cover_image_url: coverImageUrl })
@@ -365,6 +405,8 @@ const CreateOutingForm = ({ prefilledLocationId, prefilledLocationName, onClose 
             setSelectedCoInstructors([]);
             setSelectedInvitees([]);
             setCoverImageUrl(null);
+            setIsExternal(false);
+            setExternalValues(EMPTY_EXTERNAL_VALUES);
             setCreatedOutingId(newOuting.id);
             setShowShareDialog(true);
           }
@@ -405,7 +447,37 @@ const CreateOutingForm = ({ prefilledLocationId, prefilledLocationName, onClose 
       </CardHeader>
       <CardContent>
         <Form {...form}>
-          <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
+          <form
+            onSubmit={form.handleSubmit(onSubmit, () => {
+              // Afficher toutes les erreurs d'un coup, y compris celles du bloc prestataire
+              if (isExternal) setExternalErrors(validateExternalOuting(externalValues, form.getValues("date")));
+            })}
+            className="space-y-4"
+          >
+            {/* Sortie confiée à un prestataire externe */}
+            <div className={cn("space-y-4 rounded-lg border p-4", isExternal ? "border-2 border-orange-500" : "border-border bg-muted/30")}>
+              <div className="flex items-center justify-between gap-4">
+                <div className="space-y-0.5">
+                  <Label htmlFor="is-external" className="flex items-center gap-2 text-base">
+                    <Handshake className="h-4 w-4 text-orange-600" />
+                    Sortie prestataire
+                  </Label>
+                  <p className="text-sm text-muted-foreground">
+                    Encadrée et assurée par un prestataire externe, pas par le club
+                  </p>
+                </div>
+                <Switch id="is-external" checked={isExternal} onCheckedChange={handleExternalToggle} />
+              </div>
+              {isExternal && (
+                <>
+                  <ExternalOutingFields values={externalValues} onChange={setExternalValues} errors={externalErrors} />
+                  <p className="text-sm text-muted-foreground">
+                    Vous serez « référent club (inscriptions) », pas encadrant. Vous n'êtes pas inscrit d'office : inscrivez-vous comme les autres si vous participez.
+                  </p>
+                </>
+              )}
+            </div>
+
             <FormField
               control={form.control}
               name="title"
@@ -786,7 +858,8 @@ const CreateOutingForm = ({ prefilledLocationId, prefilledLocationName, onClose 
               />
             </div>
 
-            {/* Carpool option */}
+            {/* Carpool option (le référent d'une sortie prestataire n'est pas inscrit d'office) */}
+            {!isExternal && (
             <div className="rounded-lg border border-border bg-muted/30 p-4 space-y-4">
               <div className="flex items-center gap-2">
                 <Car className="h-5 w-5 text-primary" />
@@ -851,6 +924,7 @@ const CreateOutingForm = ({ prefilledLocationId, prefilledLocationName, onClose 
                 </div>
               )}
             </div>
+            )}
 
             {/* Dive Mode - Only for natural environment outings */}
             {isNaturalEnvironment && (
@@ -897,7 +971,7 @@ const CreateOutingForm = ({ prefilledLocationId, prefilledLocationName, onClose 
                   )}
                 />
 
-                {diveMode === "boat" && (
+                {diveMode === "boat" && !isExternal && (
                   <FormField
                     control={form.control}
                     name="boat_id"
@@ -924,7 +998,7 @@ const CreateOutingForm = ({ prefilledLocationId, prefilledLocationName, onClose 
                   />
                 )}
 
-                {diveMode === "shore" && (
+                {diveMode === "shore" && !isExternal && (
                   <p className="text-sm text-muted-foreground">
                     Les points de sécurité du site seront utilisés.
                   </p>
@@ -957,6 +1031,8 @@ const CreateOutingForm = ({ prefilledLocationId, prefilledLocationName, onClose 
               )}
             />
 
+            {!isExternal && (
+            <>
             {/* Sortie sur invitation */}
             <FormField
               control={form.control}
@@ -1100,6 +1176,8 @@ const CreateOutingForm = ({ prefilledLocationId, prefilledLocationName, onClose 
                 </PopoverContent>
               </Popover>
             </div>
+            </>
+            )}
 
             <Button
               type="submit"

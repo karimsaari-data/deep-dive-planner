@@ -336,7 +336,9 @@ export const usePDFReportData = (year: number) => {
         .gte("date_time", startOfYear)
         .lte("date_time", endOfYear)
         .lt("date_time", now)
-        .eq("is_deleted", false);
+        .eq("is_deleted", false)
+        // Sorties prestataire : hors activité du club (mais comptées dans les niveaux, 6b)
+        .eq("is_external" as never, false as never);
 
       if (outingsError) throw outingsError;
 

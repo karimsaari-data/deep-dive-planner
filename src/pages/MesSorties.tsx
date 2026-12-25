@@ -33,6 +33,7 @@ import { useLocations } from "@/hooks/useLocations";
 import { format } from "date-fns";
 import { fr } from "date-fns/locale";
 import { toast } from "sonner";
+import ExternalOutingBadge from "@/components/outings/external/ExternalOutingBadge";
 
 const MesSorties = () => {
   const navigate = useNavigate();
@@ -243,6 +244,7 @@ const MesSorties = () => {
                               </p>
                             </div>
                             <div className="flex items-center gap-2">
+                              {outing.is_external && <ExternalOutingBadge />}
                               {outing.is_staff_only && (
                                 <Badge className="bg-amber-500 text-white text-xs">PRIVÉ STAFF</Badge>
                               )}

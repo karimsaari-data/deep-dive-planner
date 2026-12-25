@@ -3,6 +3,8 @@ import { getFishLevel, FISH_LEVELS } from "@/hooks/useTrombinoscope";
 
 interface FishLevelCardProps {
   outingsCount: number;
+  /** Part des sorties encadrées par un prestataire externe */
+  externalCount?: number;
   userId?: string;
   /** false tant que le compteur de sorties n'est pas chargé */
   ready: boolean;
@@ -21,7 +23,7 @@ const BUBBLES = [
 const storageKey = (userId: string) =>
   `fish-level-seen:${userId}:${new Date().getFullYear()}`;
 
-const FishLevelCard = ({ outingsCount, userId, ready }: FishLevelCardProps) => {
+const FishLevelCard = ({ outingsCount, externalCount = 0, userId, ready }: FishLevelCardProps) => {
   const fish = getFishLevel(outingsCount);
   const fishIdx = FISH_LEVELS.indexOf(fish);
   const next = FISH_LEVELS[fishIdx + 1] ?? null;
@@ -123,6 +125,9 @@ const FishLevelCard = ({ outingsCount, userId, ready }: FishLevelCardProps) => {
             {outingsCount}
           </p>
           <p className="text-xs text-muted-foreground">sortie{outingsCount !== 1 ? "s" : ""}</p>
+          {externalCount > 0 && (
+            <p className="text-xs text-muted-foreground">dont {externalCount} avec prestataire</p>
+          )}
         </div>
       </div>
 

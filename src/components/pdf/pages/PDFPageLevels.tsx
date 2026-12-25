@@ -36,7 +36,7 @@ export const PDFPageLevels = ({ levels, stats, year, pageNumber }: PDFPageLevels
         </div>
         <p style={{ fontSize: "14px", color: "#666666", margin: "0 0 24px 0", lineHeight: "20px" }}>
           Niveau selon le nombre de sorties {formatPeriod(stats)} (application en service depuis mai) · {total} adhérents saison {stats.seasonYear - 1}-{stats.seasonYear}
-          {" "}· dont {active} actifs
+          {" "}· dont {active} actifs · sorties avec prestataire externe incluses
         </p>
 
         <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>

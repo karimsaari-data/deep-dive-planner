@@ -1,0 +1,143 @@
+import { z } from "zod";
+
+/**
+ * Sorties confiées à un prestataire externe.
+ *
+ * Toute modification du texte de l'avertissement impose de changer la version :
+ * elle est enregistrée avec chaque acceptation (reservations.external_terms_version).
+ * Le même texte est repris dans les e-mails (supabase/functions/send-*).
+ */
+export const EXTERNAL_TERMS_VERSION = "v1-2026-12";
+
+export type PaymentStatus = "a_regler" | "regle" | "rembourse";
+
+export const PAYMENT_STATUS_LABELS: Record<PaymentStatus, string> = {
+  a_regler: "À régler",
+  regle: "Réglé",
+  rembourse: "Remboursé",
+};
+
+export const externalDisclaimer = (providerName: string | null | undefined, hasPrice: boolean): string[] => {
+  const provider = providerName || "un prestataire externe";
+  return [
+    `Sortie organisée et encadrée par ${provider}. Team Oxygen n'assure ni l'encadrement ni la sécurité. Cette sortie n'est pas couverte par l'assurance de l'association. Vérifiez vos garanties personnelles et celles du prestataire.`,
+    ...(hasPrice
+      ? [
+          `Le règlement est collecté par Team Oxygen via HelloAsso pour le compte de ${provider}, qui reste seul responsable de l'encadrement et de la sécurité.`,
+        ]
+      : []),
+    "La licence et l'assurance FSGT sont exigées par le règlement du club pour s'inscrire. Cela ne signifie pas qu'elles couvrent cette sortie.",
+  ];
+};
+
+export const formatPrice = (price: number | string): string =>
+  Number(price).toLocaleString("fr-FR", { style: "currency", currency: "EUR" });
+
+/** « 2027-01-15 » (colonne date, sans fuseau) → « 15 janvier 2027 » */
+export const formatDateOnly = (date: string): string => {
+  const [y, m, d] = date.slice(0, 10).split("-").map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" });
+};
+
+/** Date locale au format des champs `<input type="date">` */
+export const toDateInput = (date: Date): string =>
+  `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+
+// Même règle que la contrainte CHECK de outing_payment_links
+export const HELLOASSO_URL_REGEX = /^https:\/\/([a-z0-9-]+\.)*helloasso\.com(\/[^\s<>"']*)?$/i;
+
+export interface ExternalOutingValues {
+  providerId: string;
+  price: string;
+  helloassoUrl: string;
+  paymentDeadline: string;
+  cancellationDeadline: string;
+  conditions: string;
+}
+
+export const EMPTY_EXTERNAL_VALUES: ExternalOutingValues = {
+  providerId: "",
+  price: "",
+  helloassoUrl: "",
+  paymentDeadline: "",
+  cancellationDeadline: "",
+  conditions: "",
+};
+
+export type ExternalOutingErrors = Partial<Record<keyof ExternalOutingValues, string>>;
+
+export const parsePrice = (price: string): number | null => {
+  const cleaned = price.trim().replace(",", ".");
+  return cleaned === "" ? null : Number(cleaned);
+};
+
+const externalOutingSchema = z.object({
+  providerId: z.string().min(1, "Sélectionnez le prestataire"),
+  price: z
+    .string()
+    .refine((v) => v.trim() === "" || /^\d{1,5}([.,]\d{1,2})?$/.test(v.trim()), "Montant invalide (ex. 45 ou 45,50)"),
+  helloassoUrl: z
+    .string()
+    .trim()
+    .max(500, "Lien trop long")
+    .refine((v) => v === "" || HELLOASSO_URL_REGEX.test(v), "Le lien doit commencer par https:// et pointer vers helloasso.com"),
+  paymentDeadline: z.string(),
+  cancellationDeadline: z.string(),
+  conditions: z.string().max(2000, "2000 caractères maximum"),
+});
+
+/** Renvoie les erreurs par champ (objet vide si tout est valide). */
+export const validateExternalOuting = (values: ExternalOutingValues, outingDate?: Date): ExternalOutingErrors => {
+  const errors: ExternalOutingErrors = {};
+  const parsed = externalOutingSchema.safeParse(values);
+  if (parsed.success === false) {
+    for (const issue of parsed.error.issues) {
+      const key = issue.path[0] as keyof ExternalOutingValues;
+      errors[key] ??= issue.message;
+    }
+  }
+  if (values.helloassoUrl.trim() && !errors.price && !(Number(parsePrice(values.price)) > 0)) {
+    errors.price = "Indiquez le prix par personne pour utiliser un lien de paiement";
+  }
+  if (outingDate) {
+    const day = toDateInput(outingDate);
+    if (values.paymentDeadline > day) errors.paymentDeadline = "La date doit précéder la sortie";
+    if (values.cancellationDeadline > day) errors.cancellationDeadline = "La date doit précéder la sortie";
+  }
+  return errors;
+};
+
+/** Colonnes de `outings` correspondant aux champs saisis (hors lien HelloAsso, table séparée). */
+export const toExternalColumns = (values: ExternalOutingValues) => ({
+  provider_id: values.providerId,
+  price_per_person: parsePrice(values.price),
+  payment_deadline: values.paymentDeadline || null,
+  cancellation_deadline: values.cancellationDeadline || null,
+  external_conditions: values.conditions.trim() || null,
+});
+
+interface CancellableOuting {
+  is_external?: boolean;
+  cancellation_deadline?: string | null;
+}
+
+/** Rappel affiché avant l'annulation d'une inscription à une sortie prestataire. */
+export const externalCancellationNotice = (
+  outing: CancellableOuting | null | undefined,
+  paymentStatus?: string | null
+): string | null => {
+  if (!outing?.is_external) return null;
+  const parts: string[] = [];
+  if (outing.cancellation_deadline) {
+    parts.push(
+      toDateInput(new Date()) > outing.cancellation_deadline
+        ? `La date limite d'annulation (${formatDateOnly(outing.cancellation_deadline)}) est dépassée : le remboursement n'est pas garanti.`
+        : `Annulation possible jusqu'au ${formatDateOnly(outing.cancellation_deadline)}.`
+    );
+  }
+  if (paymentStatus === "regle") {
+    parts.push("Votre règlement est enregistré : le référent club sera prévenu et vous contactera au sujet du remboursement.");
+  }
+  parts.push("Une réinscription demandera d'accepter à nouveau l'avertissement et vous placera en fin de liste.");
+  return parts.join(" ");
+};
