@@ -178,7 +178,7 @@ Synchronisation vers les tables `dim_*` / `fait_*` via triggers `SECURITY DEFINE
 - Interdits en base : POSS, palanquées, co-encadrants. Marqueur et prestataire figés dès le premier inscrit.
 - Participation adhérent : `external_providers.member_price` (20 € par défaut, modifiable), copiée dans `outings.price_per_person`. Complément de l'association = coût du bateau - participations.
 - Règlement pointé à la main (`payment_status` : `a_regler`, `regle`, `rembourse`) par le référent ou un administrateur.
-- Statistiques : comptées pour l'adhérent (compteur, niveau), exclues de l'activité du club (nombre de sorties, participation, sites, encadrement).
+- Statistiques : comptées pour l'adhérent (compteur, niveau), exclues de l'activité du club (nombre de sorties, participation, sites, encadrement). Compteur séparé (sorties, participations pointées) dans l'onglet Statistiques et au bilan du rapport AG : `fetchExternalYearStats` dans `src/lib/externalStats.ts`.
 
 ### RPC functions
 

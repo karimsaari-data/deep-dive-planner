@@ -1,6 +1,7 @@
 import { formatBoardRole } from "@/lib/boardRole";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import { fetchExternalYearStats } from "@/lib/externalStats";
 import { FISH_LEVELS, getFishLevel } from "@/hooks/useTrombinoscope";
 
 export interface PDFMember {
@@ -87,6 +88,8 @@ export interface PDFStats {
   seasonYear: number;
   periodStart: string; // ISO date (1er janvier)
   periodEnd: string; // ISO date (date de génération)
+  externalOutings: number; // sorties prestataire, compteur séparé
+  externalParticipations: number;
   firstOutingDate: string | null; // première sortie comptabilisée dans l'app
 }
 
@@ -420,11 +423,15 @@ export const usePDFReportData = (year: number) => {
         .map(o => o.date_time)
         .sort();
 
+      const external = await fetchExternalYearStats(year);
+
       const stats: PDFStats = {
         totalMembers: membersDir.length,
         totalEncadrants,
         totalOutings: totalValidOutings,
         totalParticipations,
+        externalOutings: external.outings,
+        externalParticipations: external.participations,
         seasonYear,
         periodStart: validDates[0] || startOfYear,
         periodEnd: now,

@@ -145,7 +145,7 @@ git push origin fix/mon-correctif
 
 ## Sorties prestataire (`outings.is_external`)
 
-Sorties encadrées et assurées par un prestataire externe, pas par le club. Règles détaillées dans `docs/REFERENCE.md`. À respecter : jamais d'encadrant, POSS, palanquée ni fiche de sécurité du club ; avertissement accepté par le participant lui-même ; exclues des statistiques d'activité du club mais comptées pour l'adhérent. Toute nouvelle statistique de sorties doit filtrer `is_external`.
+Sorties encadrées et assurées par un prestataire externe, pas par le club. Règles détaillées dans `docs/REFERENCE.md`. À respecter : jamais d'encadrant, POSS, palanquée ni fiche de sécurité du club ; avertissement accepté par le participant lui-même ; exclues des statistiques d'activité du club mais comptées pour l'adhérent. Compteur séparé dans l'onglet Statistiques et au bilan du rapport AG (`src/lib/externalStats.ts`). Toute nouvelle statistique de sorties doit filtrer `is_external`.
 
 ## Rapport AG PowerPoint — trame de référence
 
@@ -162,7 +162,7 @@ Trame validée par le club (fichier `Rapport_AG_TeamOxygen_2026.pptx`, fourni pa
 2. ASSEMBLÉE GÉNÉRALE / Sommaire (14 entrées numérotées, 2 colonnes, numéro de page ; **chaque carte est un lien** vers la première diapo de la rubrique)
 3. GOUVERNANCE / Le Bureau : « N membres · composition au <date> », cartes avatar + nom + rôle
 4. ÉQUIPE TECHNIQUE / Nos Encadrants : « N encadrants · composition au <date> », avatar, prénom, nom, niveau, rôle
-5. CHIFFRES CLÉS / Bilan Global : 3 KPI (adhérents saison, sorties, plongées cumulées) + encart moyenne par sortie et note « sorties comptabilisées depuis la mise en service de l'application »
+5. CHIFFRES CLÉS / Bilan Global : 3 KPI (adhérents saison, sorties, plongées cumulées) + encart moyenne par sortie et note « sorties comptabilisées depuis la mise en service de l'application » ; s'il y en a, une ligne « En plus : N sorties avec prestataire externe (M participations), hors chiffres du club ci-dessus »
 6. ADHÉRENTS / Démographie : 3 graphiques (âges, parité, niveaux d'apnée), chacun sur 100 % des adhérents (niveaux peu fréquents regroupés en « Autres », absents en « Non renseigné », total affiché)
 7. ADHÉRENTS / Parité & Nouveaux Adhérents : 3 KPI (adhérents, nouveaux, renouvellements) + graphique parité H/F ; nouveau = `joined_at` >= 1er septembre de la saison
 8. ADHÉRENTS / Fidélisation des adhérents : 4 KPI (adhérents de la saison précédente, réinscrits, départs = non réinscrits à ce jour, entrants) + effectifs par saison (réinscrits / entrants) + taux de réinscription d'une saison sur l'autre
