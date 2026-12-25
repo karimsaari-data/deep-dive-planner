@@ -4,7 +4,7 @@ import { Link } from "react-router-dom";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { MapPin, Plus, Trash2, ExternalLink, Pencil, Upload, Link, Loader2, FileImage, Search } from "lucide-react";
+import { MapPin, Plus, Trash2, ExternalLink, Pencil, Upload, Link as LinkIcon, Loader2, FileImage, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -458,7 +458,7 @@ const LocationManager = () => {
                       <Tabs value={photoMode} onValueChange={(v) => setPhotoMode(v as "url" | "upload")}>
                         <TabsList className="grid w-full grid-cols-2">
                           <TabsTrigger value="url" className="gap-2">
-                            <Link className="h-4 w-4" />
+                            <LinkIcon className="h-4 w-4" />
                             URL
                           </TabsTrigger>
                           <TabsTrigger value="upload" className="gap-2">
