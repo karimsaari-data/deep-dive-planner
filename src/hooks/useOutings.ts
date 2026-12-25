@@ -3,6 +3,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { toast } from "sonner";
 import { celebrate } from "@/lib/confetti";
+import { EXTERNAL_TERMS_VERSION, type PaymentStatus, type toExternalColumns } from "@/lib/externalOuting";
 
 export type OutingType = "Fosse" | "Mer" | "Piscine" | "Étang" | "Dépollution";
 export type BookingStatus = "confirmé" | "annulé" | "en_attente";
@@ -33,6 +34,9 @@ export interface Reservation {
   is_present: boolean | null;
   group_number: number | null;
   created_at: string;
+  /** Sorties prestataire : null tant que le participant n'a pas accepté l'avertissement */
+  external_terms_accepted_at?: string | null;
+  payment_status?: PaymentStatus | null;
   profile?: {
     first_name: string;
     last_name: string;
@@ -78,6 +82,14 @@ export interface Outing {
   poss_generated_at?: string | null;
   dive_mode?: "boat" | "shore" | null;
   boat_id?: string | null;
+  /** Sortie organisée et encadrée par un prestataire externe */
+  is_external?: boolean;
+  provider_id?: string | null;
+  provider_name?: string | null;
+  price_per_person?: number | null;
+  payment_deadline?: string | null;
+  cancellation_deadline?: string | null;
+  external_conditions?: string | null;
   confirmed_count?: number; // Real count from SECURITY DEFINER function
   waitlist_count?: number; // Real waitlist count from SECURITY DEFINER function
   co_instructors?: CoInstructor[];
@@ -179,7 +191,7 @@ export const useOutings = (typeFilter?: OutingType | null, includePastUnarchived
           organizer:profiles!outings_organizer_id_fkey(first_name, last_name, apnea_level),
           location_details:locations(id, name, address, maps_url, latitude, longitude, photo_url, max_depth),
           co_instructors:outing_co_instructors(user_id, profile:profiles(first_name, last_name)),
-          reservations(id, user_id, status, carpool_option, carpool_seats, cancelled_at, is_present, created_at, profile:profiles(first_name, last_name, avatar_url))
+          reservations(id, user_id, status, carpool_option, carpool_seats, cancelled_at, is_present, created_at, external_terms_accepted_at, payment_status, profile:profiles(first_name, last_name, avatar_url))
         `)
         .eq("is_deleted", false)
         .order("date_time", { ascending: true });
@@ -280,6 +292,8 @@ export const useOuting = (outingId: string) => {
             is_present,
             group_number,
             created_at,
+            external_terms_accepted_at,
+            payment_status,
             profile:profiles(first_name, last_name, email, apnea_level, avatar_url, member_status)
           )
         `)
@@ -394,27 +408,40 @@ export const useCreateReservation = () => {
       outingId,
       carpoolOption = "none",
       carpoolSeats = 0,
+      externalTermsAccepted = false,
     }: {
       outingId: string;
       carpoolOption?: CarpoolOption;
       carpoolSeats?: number;
+      /** Obligatoire pour une sortie prestataire (contrôlé aussi en base) */
+      externalTermsAccepted?: boolean;
     }) => {
       if (!user) throw new Error("Non connecté");
 
       // Check if user already has a reservation (including cancelled ones)
-      const { data: existingReservation } = await supabase
+      const { data: existingRow } = await supabase
         .from("reservations")
-        .select("id, status")
+        .select("*")
         .eq("outing_id", outingId)
         .eq("user_id", user.id)
         .maybeSingle();
+      const existingReservation = existingRow as unknown as Reservation | null;
 
       // Check current confirmed count
-      const { data: outing } = await supabase
+      const { data: outingRow } = await supabase
         .from("outings")
-        .select("max_participants, is_invite_only, organizer_id")
+        .select("*")
         .eq("id", outingId)
         .single();
+      const outing = outingRow as unknown as Outing | null;
+      const isExternal = outing?.is_external === true;
+
+      if (isExternal && !externalTermsAccepted) {
+        throw new Error("Vous devez accepter l'avertissement « sortie prestataire » pour vous inscrire.");
+      }
+      const externalTerms = isExternal
+        ? { external_terms_accepted_at: new Date().toISOString(), external_terms_version: EXTERNAL_TERMS_VERSION }
+        : {};
 
       if (outing?.is_invite_only && outing.organizer_id !== user.id && !existingReservation) {
         throw new Error("Cette sortie est sur invitation uniquement");
@@ -427,14 +454,18 @@ export const useCreateReservation = () => {
         .eq("status", "confirmé");
 
       const isFull = (count ?? 0) >= (outing?.max_participants ?? 0);
-      const newStatus = isFull ? "en_attente" : "confirmé";
+      // Sortie prestataire : la base place elle-même en liste d'attente si c'est complet
+      const newStatus = isFull && !isExternal ? "en_attente" : "confirmé";
+      // Participant ajouté par le référent, qui n'a pas encore accepté l'avertissement
+      const isPendingAcceptance =
+        isExternal && existingReservation?.status === "en_attente" && !existingReservation.external_terms_accepted_at;
 
       if (existingReservation) {
         // User has an existing reservation - reactivate it
         if (existingReservation.status === "confirmé") {
           throw new Error("Vous êtes déjà inscrit à cette sortie");
         }
-        if (existingReservation.status === "en_attente") {
+        if (existingReservation.status === "en_attente" && !isPendingAcceptance) {
           throw new Error("Vous êtes déjà sur liste d'attente");
         }
         
@@ -446,7 +477,8 @@ export const useCreateReservation = () => {
             cancelled_at: null,
             carpool_option: carpoolOption,
             carpool_seats: carpoolSeats,
-          })
+            ...externalTerms,
+          } as never)
           .eq("id", existingReservation.id);
 
         if (error) throw error.code === "42501" ? await registrationBlockedError(user.id) : error;
@@ -458,25 +490,41 @@ export const useCreateReservation = () => {
           status: newStatus,
           carpool_option: carpoolOption,
           carpool_seats: carpoolSeats,
-        });
+          ...externalTerms,
+        } as never);
 
         if (error) throw error.code === "42501" ? await registrationBlockedError(user.id) : error;
       }
 
+      // Un membre ne voit que sa propre réservation : le décompte ci-dessus peut être
+      // incomplet. Le statut final est celui retenu par la base.
+      const { data: finalReservation } = await supabase
+        .from("reservations")
+        .select("status")
+        .eq("outing_id", outingId)
+        .eq("user_id", user.id)
+        .maybeSingle();
+      const waitlisted = (finalReservation?.status ?? newStatus) === "en_attente";
+
       // Send confirmation email in background
       supabase.functions.invoke("send-reservation-confirmation", {
-        body: { outingId, type: isFull ? "waitlist" : "registration" },
+        body: { outingId, type: waitlisted ? "waitlist" : "registration" },
       }).catch(err => console.error("Error sending confirmation email:", err));
 
-      return { waitlisted: isFull };
+      return { waitlisted, toPay: isExternal && Number(outing?.price_per_person ?? 0) > 0 };
     },
     onSuccess: (result) => {
       queryClient.invalidateQueries({ queryKey: ["outings"] });
       queryClient.invalidateQueries({ queryKey: ["my-reservations"] });
+      queryClient.invalidateQueries({ queryKey: ["outing"] });
+      queryClient.invalidateQueries({ queryKey: ["outing-participants"] });
+      queryClient.invalidateQueries({ queryKey: ["outing-payment-link"] });
       if (result?.waitlisted) {
         toast.info("Vous êtes sur liste d'attente");
       } else {
-        toast.success("Inscription confirmée !");
+        toast.success("Inscription confirmée !", {
+          description: result?.toPay ? "Pensez à régler votre place depuis la page de la sortie." : undefined,
+        });
         celebrate();
       }
     },
@@ -513,6 +561,8 @@ export const useCancelReservation = () => {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["outings"] });
       queryClient.invalidateQueries({ queryKey: ["my-reservations"] });
+      queryClient.invalidateQueries({ queryKey: ["outing"] });
+      queryClient.invalidateQueries({ queryKey: ["outing-participants"] });
       toast.success("Inscription annulée");
     },
     onError: (error: Error) => {
@@ -694,8 +744,38 @@ export const useCreateOuting = () => {
       carpool_seats?: number;
       dive_mode?: "boat" | "shore";
       boat_id?: string;
+      cover_image_url?: string | null;
+      /** Sortie confiée à un prestataire : le créateur est référent club, sans inscription d'office */
+      external?: ReturnType<typeof toExternalColumns> & { helloasso_url: string | null; rate_id: string | null };
     }) => {
       if (!outing.organizer_id) throw new Error("Utilisateur non connecté");
+
+      if (outing.external) {
+        const { helloasso_url, ...externalColumns } = outing.external;
+        // RPC absente des types générés (types.ts non éditable à la main)
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const { data, error } = await (supabase.rpc as any)("create_external_outing", {
+          p_outing: {
+            title: outing.title,
+            description: outing.description ?? null,
+            date_time: outing.date_time,
+            end_date: outing.end_date ?? null,
+            water_entry_time: outing.water_entry_time ?? null,
+            water_exit_time: outing.water_exit_time ?? null,
+            location: outing.location,
+            location_id: outing.location_id ?? null,
+            outing_type: outing.outing_type,
+            max_participants: outing.max_participants,
+            is_staff_only: outing.is_staff_only ?? false,
+            dive_mode: outing.dive_mode ?? null,
+            cover_image_url: outing.cover_image_url ?? null,
+            ...externalColumns,
+          },
+          p_helloasso_url: helloasso_url,
+        });
+        if (error) throw error;
+        return { id: data as string };
+      }
 
       const { data: outingId, error } = await supabase.rpc(
         "create_outing_with_organizer",
@@ -795,7 +875,7 @@ export const useAdminAddParticipant = () => {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async ({ outingId, userId }: { outingId: string; userId: string }) => {
+    mutationFn: async ({ outingId, userId, isExternal }: { outingId: string; userId: string; isExternal?: boolean }) => {
       // RPC absente des types générés (types.ts non éditable à la main)
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const { data, error } = await supabase.rpc("admin_add_participant" as any, {
@@ -804,12 +884,24 @@ export const useAdminAddParticipant = () => {
       });
 
       if (error) throw error;
+
+      if (isExternal) {
+        // Personne n'accepte l'avertissement à sa place : on prévient le membre
+        const { error: notifyError } = await supabase.functions.invoke("send-outing-notification", {
+          body: { outingId, type: "external_acceptance", targetUserId: userId },
+        });
+        return notifyError ? "acceptance_not_notified" : "acceptance_pending";
+      }
       return data as unknown as string;
     },
     onSuccess: (status) => {
       queryClient.invalidateQueries({ queryKey: ["outings"] });
       queryClient.invalidateQueries({ queryKey: ["outing"] });
-      if (status === "en_attente") {
+      if (status === "acceptance_pending") {
+        toast.success("Participant ajouté : sa place sera confirmée quand il aura accepté l'avertissement (e-mail envoyé)");
+      } else if (status === "acceptance_not_notified") {
+        toast.warning("Participant ajouté, mais l'e-mail n'est pas parti : prévenez-le qu'il doit accepter l'avertissement sur la page de la sortie");
+      } else if (status === "en_attente") {
         toast.warning("Sortie complète : participant placé en liste d'attente");
       } else {
         toast.success("Participant ajouté");
@@ -849,6 +941,8 @@ export const useUpdateOuting = () => {
   return useMutation({
     mutationFn: async ({
       outingId,
+      helloasso_url,
+      provider_cost,
       ...updates
     }: {
       outingId: string;
@@ -863,17 +957,48 @@ export const useUpdateOuting = () => {
       outing_type?: OutingType;
       max_participants?: number;
       cover_image_url?: string | null;
+      provider_id?: string;
+      price_per_person?: number | null;
+      payment_deadline?: string | null;
+      cancellation_deadline?: string | null;
+      external_conditions?: string | null;
+      /** undefined : lien inchangé ; null : lien supprimé */
+      helloasso_url?: string | null;
+      /** Tarif bateau. undefined : inchangé ; null : retiré */
+      provider_cost?: { rate_id: string; departure: string; boat_cost: number } | null;
     }) => {
       const { error } = await supabase
         .from("outings")
-        .update(updates)
+        .update(updates as never)
         .eq("id", outingId);
 
       if (error) throw error;
+
+      if (helloasso_url !== undefined) {
+        // Table absente des types générés (types.ts non éditable à la main)
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const links = (supabase as any).from("outing_payment_links");
+        const { error: linkError } = helloasso_url
+          ? await links.upsert({ outing_id: outingId, helloasso_url })
+          : await links.delete().eq("outing_id", outingId);
+        if (linkError) throw new Error("Sortie enregistrée, mais pas le lien HelloAsso : " + linkError.message);
+      }
+
+      if (provider_cost !== undefined) {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const costs = (supabase as any).from("outing_provider_costs");
+        const { error: costError } = provider_cost
+          ? await costs.upsert({ outing_id: outingId, ...provider_cost })
+          : await costs.delete().eq("outing_id", outingId);
+        if (costError) throw new Error("Sortie enregistrée, mais pas le tarif du bateau : " + costError.message);
+      }
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["outings"] });
       queryClient.invalidateQueries({ queryKey: ["outing"] });
+      queryClient.invalidateQueries({ queryKey: ["outing-payment-link"] });
+      queryClient.invalidateQueries({ queryKey: ["outing-provider-contact"] });
+      queryClient.invalidateQueries({ queryKey: ["outing-provider-cost"] });
       toast.success("Sortie mise à jour");
     },
     onError: (error: Error) => {

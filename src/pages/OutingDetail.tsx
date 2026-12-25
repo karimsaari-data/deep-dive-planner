@@ -61,6 +61,10 @@ import MarineMiniMap from "@/components/locations/MarineMiniMap";
 import SatelliteMiniMap from "@/components/locations/SatelliteMiniMap";
 import { Anchor, Satellite } from "lucide-react";
 import { useApneaLevels, type ApneaLevel } from "@/hooks/useApneaLevels";
+import ExternalOutingBadge from "@/components/outings/external/ExternalOutingBadge";
+import ExternalOutingBanner from "@/components/outings/external/ExternalOutingBanner";
+import { useOutingPaymentLink, useOutingProviderCost, useUpdatePaymentStatus } from "@/hooks/useExternalOutings";
+import { clubContribution, formatPrice, PAYMENT_STATUS_LABELS, type PaymentStatus } from "@/lib/externalOuting";
 
 /** Motifs d'annulation proposés en un clic (le champ reste éditable pour un motif libre) */
 const CANCEL_REASONS = [
@@ -69,6 +73,8 @@ const CANCEL_REASONS = [
   "Encadrant indisponible",
   "Problème logistique",
 ];
+
+const EXTERNAL_CANCEL_REASONS = CANCEL_REASONS.map((r) => (r === "Encadrant indisponible" ? "Prestataire indisponible" : r));
 
 /** Numéros de groupes proposés lors de l'affectation des inscrits */
 const GROUP_NUMBERS = [1, 2, 3, 4, 5, 6];
@@ -131,6 +137,9 @@ const OutingDetail = () => {
   const cancelOuting = useCancelOuting();
   const adminRemoveReservation = useAdminRemoveReservation();
   const adminAddParticipant = useAdminAddParticipant();
+  const updatePayment = useUpdatePaymentStatus();
+  const { data: paymentLink, isSuccess: paymentLinkLoaded } = useOutingPaymentLink(id ?? "", !!outing?.is_external);
+  const { data: providerCost } = useOutingProviderCost(id ?? "", !!outing?.is_external);
   const { data: directoryMembers } = useMembersForEncadrant();
   const deleteOuting = useDeleteOuting();
   const archiveOuting = useArchiveOuting();
@@ -334,6 +343,11 @@ const OutingDetail = () => {
   const cancelledReservations = outing.reservations?.filter(r => r.status === "annulé") ?? [];
 
   const isPast = outingDate < now;
+  const isExternal = outing.is_external === true;
+  const price = Number(outing.price_per_person ?? 0);
+  const paidReservations = (outing.reservations ?? []).filter((r) => r.payment_status === "regle");
+  const confirmedPaidCount = confirmedReservations.filter((r) => r.payment_status === "regle").length;
+  const refundsDue = cancelledReservations.filter((r) => r.payment_status === "regle").length;
   
   const mapsUrl = outing.location_details?.maps_url;
   // Cover image: outing's own image → location photo (no generic placeholder here)
@@ -436,6 +450,7 @@ const OutingDetail = () => {
           <div className="mb-8">
             <div className="flex flex-wrap items-center gap-2 mb-2">
               <Badge variant="secondary">{outing.outing_type}</Badge>
+              {isExternal && <ExternalOutingBadge />}
               {outing.is_staff_only && (
                 <Badge className="bg-amber-500 text-white">PRIVÉ STAFF</Badge>
               )}
@@ -484,7 +499,8 @@ const OutingDetail = () => {
                   </PopoverContent>
                 </Popover>
               )}
-              {/* Fiche Sécurité Download - Available to all users */}
+              {/* Fiche Sécurité Download - Available to all users (sans objet pour un prestataire) */}
+              {!isExternal && (
               <Button
                 variant="outline"
                 size="sm"
@@ -502,6 +518,7 @@ const OutingDetail = () => {
                 <Download className="h-4 w-4" />
                 Fiche Sécurité
               </Button>
+              )}
               {/* Voir le POSS archivé - participants inscrits + encadrement */}
               {outing.poss_path && (canEditPresenceAndReport || isConfirmedParticipant) && (
                 <Button
@@ -515,12 +532,12 @@ const OutingDetail = () => {
                 </Button>
               )}
               {/* Fiche évacuation - encadrants uniquement */}
-              {canManageOuting && <FicheEvacuationGenerator compact />}
+              {canManageOuting && !isExternal && <FicheEvacuationGenerator compact />}
               {!isPast && canCancelOuting && (
                 <EditOutingDialog outing={outing} />
               )}
               {/* POSS Lock/Unlock Button */}
-              {!isPast && canEditPresenceAndReport && (
+              {!isPast && canEditPresenceAndReport && !isExternal && (
                 outing.is_poss_locked ? (
                   <>
                     <Button
@@ -620,6 +637,12 @@ const OutingDetail = () => {
                       </AlertDialogTitle>
                       <AlertDialogDescription>
                         La sortie sera supprimée sans notification aux participants. Cette action est irréversible.
+                        {paidReservations.length > 0 && (
+                          <strong className="mt-2 block text-destructive">
+                            {paidReservations.length} règlement{paidReservations.length > 1 ? "s" : ""} enregistré{paidReservations.length > 1 ? "s" : ""} : la liste ne sera plus consultable.
+                            Utilisez plutôt « Annuler la sortie », qui prévient les inscrits et vous envoie la liste des remboursements.
+                          </strong>
+                        )}
                       </AlertDialogDescription>
                     </AlertDialogHeader>
                     <AlertDialogFooter>
@@ -656,7 +679,7 @@ const OutingDetail = () => {
                     <div className="py-4">
                       <Label htmlFor="cancelReason">Motif d'annulation</Label>
                       <div className="mt-2 flex flex-wrap gap-2">
-                        {CANCEL_REASONS.map((reason) => (
+                        {(isExternal ? EXTERNAL_CANCEL_REASONS : CANCEL_REASONS).map((reason) => (
                           <Button
                             key={reason}
                             type="button"
@@ -690,6 +713,32 @@ const OutingDetail = () => {
                 </AlertDialog>
               )}
             </div>
+            <ExternalOutingBanner outing={outing} />
+            {isExternal && (price > 0 || providerCost) && canRemoveParticipant && (
+              <div className="mb-6 flex flex-wrap gap-x-6 gap-y-1 rounded-lg border p-4 text-sm">
+                {providerCost && (
+                  <span className="w-full">
+                    Bateau ({providerCost.departure}) : <strong>{formatPrice(providerCost.boat_cost)}</strong> · complément de l'association avec{" "}
+                    {confirmedReservations.length} inscrit{confirmedReservations.length > 1 ? "s" : ""} :{" "}
+                    <strong>{formatPrice(clubContribution(Number(providerCost.boat_cost), price, confirmedReservations.length))}</strong>
+                  </span>
+                )}
+                <span>Attendu : <strong>{formatPrice(price * confirmedReservations.length)}</strong> ({confirmedReservations.length} inscrit{confirmedReservations.length > 1 ? "s" : ""})</span>
+                <span>Réglé : <strong>{formatPrice(price * confirmedPaidCount)}</strong> ({confirmedPaidCount})</span>
+                <span>Reste à régler : <strong>{formatPrice(price * (confirmedReservations.length - confirmedPaidCount))}</strong></span>
+                {refundsDue > 0 && (
+                  <span className="font-semibold text-destructive">À rembourser : {formatPrice(price * refundsDue)} ({refundsDue})</span>
+                )}
+                {price > 0 && paymentLinkLoaded && !paymentLink && (
+                  <span className="w-full font-medium text-destructive">
+                    Aucun lien HelloAsso : ajoutez-le via « Modifier », les inscrits ne peuvent pas régler.
+                  </span>
+                )}
+                <span className="w-full text-xs text-muted-foreground">
+                  Montants calculés au prix actuel. Pointage manuel : vérifiez chaque paiement dans HelloAsso, les remboursements s'y font aussi.
+                </span>
+              </div>
+            )}
             {coverImage && (
               <div className="mb-4 overflow-hidden rounded-xl border border-border/50">
                 <img
@@ -754,7 +803,7 @@ const OutingDetail = () => {
               <p className="mt-2 text-muted-foreground">{outing.description}</p>
             )}
             {/* Organizer info with max depth */}
-            {outing.organizer && (
+            {outing.organizer && !isExternal && (
               <div className="mt-4 space-y-2">
                 <p className="text-sm text-muted-foreground">
                   Encadrant principal : <span className="font-medium text-foreground">{formatFullName(outing.organizer.first_name, outing.organizer.last_name)}</span>
@@ -791,7 +840,7 @@ const OutingDetail = () => {
             )}
 
             {/* Co-instructors: display + management */}
-            {(() => {
+            {!isExternal && (() => {
               const existingCoInstructorIds = new Set(outing.co_instructors?.map((ci) => ci.user_id) ?? []);
               const filteredMembers = (allMembers ?? []).filter(
                 (m) => m.id !== outing.organizer_id && !existingCoInstructorIds.has(m.id) &&
@@ -901,6 +950,7 @@ const OutingDetail = () => {
             // sortie. Il ne doit donc compter ni dans la capacité d'accueil (somme
             // des prérogatives des encadrants) ni parmi les encadrants affichés.
             const isEncadrant = (r: typeof sortedConfirmed[number]) => {
+              if (isExternal) return false; // encadrement assuré par le prestataire
               if (r.user_id === outing.organizer_id) return true;
               return outing.co_instructors?.some((ci) => ci.user_id === r.user_id) ?? false;
             };
@@ -927,11 +977,12 @@ const OutingDetail = () => {
             const renderRow = (reservation: typeof sortedConfirmed[number]) => {
               const profile = reservation.profile;
               const initials = profile ? `${profile.first_name?.[0] ?? ""}${profile.last_name?.[0] ?? ""}` : "?";
-              const isOrg = reservation.user_id === outing.organizer_id;
+              const isReferent = isExternal && reservation.user_id === outing.organizer_id;
+              const isOrg = !isExternal && reservation.user_id === outing.organizer_id;
               const isCoInstructor = !isOrg && (outing.co_instructors?.some(ci => ci.user_id === reservation.user_id) ?? false);
               const levelInfo = apneaLevelMap.get(profile?.apnea_level ?? "");
               const isInstructor = isEncadrant(reservation);
-              const depth = !isInstructor ? extractDepth(levelInfo?.prerogatives ?? null) : null;
+              const depth = !isExternal && !isInstructor ? extractDepth(levelInfo?.prerogatives ?? null) : null;
               return (
                 <div
                   key={reservation.id}
@@ -977,6 +1028,9 @@ const OutingDetail = () => {
                         <p className="font-medium text-foreground">
                           {formatFullName(profile?.first_name, profile?.last_name)}
                         </p>
+                        {isReferent && (
+                          <Badge variant="outline" className="text-[10px] px-1.5 py-0">Référent club</Badge>
+                        )}
                         {isOrg && (
                           <Badge className="bg-amber-500 text-white text-[10px] px-1.5 py-0">Organisateur</Badge>
                         )}
@@ -1025,7 +1079,28 @@ const OutingDetail = () => {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 sm:flex-shrink-0 sm:justify-end">
-                    {canManageOuting && (
+                    {isExternal && price > 0 && canRemoveParticipant && (
+                      <Select
+                        value={reservation.payment_status ?? "a_regler"}
+                        disabled={updatePayment.isPending}
+                        onValueChange={(v) =>
+                          updatePayment.mutate({ reservationId: reservation.id, status: v as PaymentStatus })
+                        }
+                      >
+                        <SelectTrigger
+                          aria-label={`Règlement de ${formatFullName(profile?.first_name, profile?.last_name)}`}
+                          className={cn("h-8 w-[130px] text-xs", reservation.payment_status === "regle" ? "border-emerald-500 text-emerald-700" : "border-orange-400 text-orange-700")}
+                        >
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {(Object.keys(PAYMENT_STATUS_LABELS) as PaymentStatus[]).map((s) => (
+                            <SelectItem key={s} value={s}>{PAYMENT_STATUS_LABELS[s]}</SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    )}
+                    {canManageOuting && !isExternal && (
                       <Select
                         value={reservation.group_number ? String(reservation.group_number) : "none"}
                         onValueChange={(v) =>
@@ -1150,7 +1225,7 @@ const OutingDetail = () => {
                                 className="w-full text-left px-2 py-1.5 text-sm font-normal rounded hover:bg-muted transition-colors"
                                 disabled={adminAddParticipant.isPending}
                                 onClick={() => {
-                                  adminAddParticipant.mutate({ outingId: outing.id, userId: m.id });
+                                  adminAddParticipant.mutate({ outingId: outing.id, userId: m.id, isExternal });
                                   setParticipantPickerOpen(false);
                                   setParticipantSearch("");
                                 }}
@@ -1266,6 +1341,26 @@ const OutingDetail = () => {
                             {index + 1}
                           </span>
                           {formatFullName(profile?.first_name, profile?.last_name)}
+                          {isExternal && !reservation.external_terms_accepted_at && (
+                            <Badge variant="outline" className="border-orange-400 text-xs text-orange-700">Avertissement à accepter</Badge>
+                          )}
+                          {isExternal && !isPast && canRemoveParticipant && (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              className="h-8 w-8 hover:text-destructive"
+                              title="Retirer ce participant"
+                              onClick={() =>
+                                setParticipantToRemove({
+                                  userId: reservation.user_id,
+                                  name: formatFullName(profile?.first_name, profile?.last_name),
+                                })
+                              }
+                            >
+                              <UserMinus className="h-4 w-4" />
+                            </Button>
+                          )}
                         </div>
                       );
                     })}
@@ -1293,6 +1388,24 @@ const OutingDetail = () => {
                           <XCircle className="h-4 w-4" />
                           {formatFullName(profile?.first_name, profile?.last_name)}
                           {isLastMinute && <Badge variant="destructive" className="text-xs">-24h</Badge>}
+                          {canRemoveParticipant && reservation.payment_status === "regle" && (
+                            <>
+                              <Badge variant="destructive" className="text-xs">Réglé, à rembourser</Badge>
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                className="h-7 text-xs"
+                                disabled={updatePayment.isPending}
+                                onClick={() => updatePayment.mutate({ reservationId: reservation.id, status: "rembourse" })}
+                              >
+                                Marquer remboursé
+                              </Button>
+                            </>
+                          )}
+                          {canRemoveParticipant && reservation.payment_status === "rembourse" && (
+                            <Badge variant="outline" className="text-xs">Remboursé</Badge>
+                          )}
                         </div>
                       );
                     })}

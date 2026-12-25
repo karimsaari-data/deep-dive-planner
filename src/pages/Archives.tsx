@@ -20,6 +20,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { useUserRole } from "@/hooks/useUserRole";
 import { toast } from "sonner";
+import ExternalOutingBadge from "@/components/outings/external/ExternalOutingBadge";
 import EditHistoricalOutingDialog from "@/components/outings/EditHistoricalOutingDialog";
 
 const Archives = () => {
@@ -56,6 +57,8 @@ const Archives = () => {
           is_deleted,
           is_archived,
           organizer_member_id,
+          is_external,
+          provider_name,
           organizer:profiles!outings_organizer_id_fkey(id, first_name, last_name, email),
           co_instructors:outing_co_instructors(user_id, profile:profiles(first_name, last_name)),
           location_details:locations(name),
@@ -273,11 +276,11 @@ const Archives = () => {
 
   // Export all filtered outings to CSV
   const exportAllCSV = (outings: any[]) => {
-    const headers = ["Date", "Type", "Lieu", "Encadrant", "Nb Participants", "Participants"];
+    const headers = ["Date", "Type", "Lieu", "Encadrant", "Prestataire", "Nb Participants", "Participants"];
     
     const rows = outings.map((outing: any) => {
       const dateStr = format(new Date(outing.date_time), "dd/MM/yyyy", { locale: fr });
-      const encadrantName = outing.displayedOrganizer 
+      const encadrantName = outing.displayedOrganizer && !outing.is_external
         ? `${outing.displayedOrganizer.first_name} ${outing.displayedOrganizer.last_name}`
         : "";
       
@@ -300,6 +303,7 @@ const Archives = () => {
         outing.outing_type,
         outing.location_details?.name || outing.location,
         encadrantName,
+        outing.provider_name ?? "",
         outing.totalParticipantCount.toString(),
         `"${participantsList}"`, // Quote to handle commas in names
       ];
@@ -379,7 +383,7 @@ const Archives = () => {
     
     // Apply encadrant filter (organizer or co-instructor)
     if (selectedEncadrant !== "all") {
-      const organizerName = outing.displayedOrganizer
+      const organizerName = outing.displayedOrganizer && !outing.is_external
         ? `${outing.displayedOrganizer.first_name} ${outing.displayedOrganizer.last_name}`
         : "";
       const isCoInstructor = outing.co_instructors?.some(
@@ -396,7 +400,7 @@ const Archives = () => {
   const uniqueEncadrants = Array.from(
     new Set([
       ...(pastOutings
-        ?.filter(o => o.totalParticipantCount > 0 && o.displayedOrganizer)
+        ?.filter(o => o.totalParticipantCount > 0 && o.displayedOrganizer && !o.is_external)
         .map(o => `${o.displayedOrganizer.first_name} ${o.displayedOrganizer.last_name}`)
         .filter(Boolean) ?? []),
       ...(pastOutings
@@ -517,6 +521,7 @@ const Archives = () => {
                       <div>
                         <div className="flex flex-wrap items-center gap-2 mb-2">
                           <Badge variant="secondary">{outing.outing_type}</Badge>
+                          {outing.is_external && <ExternalOutingBadge />}
                           <span className="text-sm text-muted-foreground">
                             {format(new Date(outing.date_time), "d MMMM yyyy", { locale: fr })}
                           </span>
@@ -527,7 +532,7 @@ const Archives = () => {
                           {outing.location_details?.name || outing.location}
                           {outing.displayedOrganizer && (
                             <span className="ml-4">
-                              Encadrant: {formatFullName(outing.displayedOrganizer.first_name, outing.displayedOrganizer.last_name)}
+                              {outing.is_external ? `Prestataire : ${outing.provider_name} · Référent club` : "Encadrant"}: {formatFullName(outing.displayedOrganizer.first_name, outing.displayedOrganizer.last_name)}
                             </span>
                           )}
                           {outing.co_instructors?.length > 0 && (
@@ -567,6 +572,7 @@ const Archives = () => {
                             <DialogHeader>
                               <DialogTitle className="flex items-center gap-2">
                                 <Badge variant="secondary">{outing.outing_type}</Badge>
+                          {outing.is_external && <ExternalOutingBadge />}
                                 {outing.title}
                               </DialogTitle>
                             </DialogHeader>

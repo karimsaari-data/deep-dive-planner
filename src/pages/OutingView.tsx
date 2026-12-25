@@ -64,6 +64,11 @@ import { useViewMode } from "@/contexts/ViewModeContext";
 import CarpoolSection from "@/components/carpool/CarpoolSection";
 import { useCarpools } from "@/hooks/useCarpools";
 import ParticipantPhotoDialog from "@/components/participants/ParticipantPhotoDialog";
+import ExternalOutingBadge from "@/components/outings/external/ExternalOutingBadge";
+import ExternalOutingBanner from "@/components/outings/external/ExternalOutingBanner";
+import ExternalPaymentBlock from "@/components/outings/external/ExternalPaymentBlock";
+import ExternalTermsCheckbox from "@/components/outings/external/ExternalTermsCheckbox";
+import { externalCancellationNotice } from "@/lib/externalOuting";
 
 /** Compute the in-water duration between water entry and exit times */
 const formatWaterDuration = (
@@ -139,6 +144,7 @@ const OutingView = () => {
 
   const [carpoolOption, setCarpoolOption] = useState<CarpoolOption>("none");
   const [carpoolSeats, setCarpoolSeats] = useState(1);
+  const [termsAccepted, setTermsAccepted] = useState(false);
   const [showCarpoolEdit, setShowCarpoolEdit] = useState(false);
   const [editCarpoolOption, setEditCarpoolOption] = useState<CarpoolOption>("none");
   const [editCarpoolSeats, setEditCarpoolSeats] = useState(1);
@@ -239,12 +245,17 @@ const OutingView = () => {
     r => r.user_id === user.id && r.status !== "annulé"
   );
   const isRegistered = !!userReservation;
+  const isExternal = outing.is_external === true;
+  // Ajouté par le référent club : la place n'est confirmée qu'après acceptation personnelle
+  const needsAcceptance =
+    isExternal && userReservation?.status === "en_attente" && !userReservation.external_terms_accepted_at;
 
   const isCoInstructor = outing.co_instructors?.some(ci => ci.user_id === user.id) ?? false;
   const coInstructorIds = new Set((outing.co_instructors ?? []).map(ci => ci.user_id));
 
   // Encadrant de cette sortie (ou encadrant/organisateur global) — voit la procédure accident
   const isEncadrant =
+    !isExternal &&
     !isMemberPreview &&
     (isOrganizer ||
       isEncadrantFromDirectory ||
@@ -270,11 +281,27 @@ const OutingView = () => {
   };
 
   const handleRegister = () => {
-    createReservation.mutate({
-      outingId: outing.id,
-      carpoolOption,
-      carpoolSeats: carpoolOption === "driver" ? carpoolSeats : 0,
-    });
+    createReservation.mutate(
+      {
+        outingId: outing.id,
+        carpoolOption,
+        carpoolSeats: carpoolOption === "driver" ? carpoolSeats : 0,
+        externalTermsAccepted: termsAccepted,
+      },
+      { onSuccess: () => setTermsAccepted(false) }
+    );
+  };
+
+  const handleAcceptTerms = () => {
+    createReservation.mutate(
+      {
+        outingId: outing.id,
+        carpoolOption: userReservation?.carpool_option ?? "none",
+        carpoolSeats: userReservation?.carpool_seats ?? 0,
+        externalTermsAccepted: termsAccepted,
+      },
+      { onSuccess: () => setTermsAccepted(false) }
+    );
   };
 
   const handleCancel = () => {
@@ -297,6 +324,8 @@ const OutingView = () => {
     const bIsCoInstr = coInstructorIds.has(b.user_id);
     if (aIsCoInstr && !bIsCoInstr) return -1;
     if (!aIsCoInstr && bIsCoInstr) return 1;
+
+    if (isExternal) return 0;
 
     // Encadrant team members (member_status "Encadrant") before regular participants.
     // A diving qualification alone does not make someone an encadrant of the outing.
@@ -328,6 +357,7 @@ const OutingView = () => {
             <div className="absolute bottom-4 left-4 right-4">
               <div className="flex flex-wrap items-center gap-2 mb-2">
                 <Badge variant="secondary">{outing.outing_type}</Badge>
+                {isExternal && <ExternalOutingBadge />}
                 {outing.is_staff_only && (
                   <Badge className="bg-amber-500 text-white">PRIVÉ STAFF</Badge>
                 )}
@@ -340,6 +370,8 @@ const OutingView = () => {
               <h1 className="text-2xl md:text-3xl font-bold text-foreground">{outing.title}</h1>
             </div>
           </div>
+
+          <ExternalOutingBanner outing={outing} />
 
           {/* Info bar */}
           <Card className="shadow-card mb-6">
@@ -406,7 +438,7 @@ const OutingView = () => {
                   mapsUrl={locationCoords.mapsUrl}
                   variant="full"
                 />
-                {outing.location_id && locationDetails?.max_depth && (
+                {!isExternal && outing.location_id && locationDetails?.max_depth && (
                   <Badge variant="outline" className="gap-1 py-2">
                     <Waves className="h-3 w-3" />
                     Prof. max: {locationDetails.max_depth}m
@@ -451,13 +483,32 @@ const OutingView = () => {
                     <div className="flex items-center gap-2 text-emerald-600">
                       {isCoInstructor ? <Shield className="h-5 w-5" /> : <UserPlus className="h-5 w-5" />}
                       <span className="font-medium">
-                        {userReservation?.status === "en_attente"
+                        {needsAcceptance
+                          ? "Le référent club vous a ajouté à cette sortie"
+                          : userReservation?.status === "en_attente"
                           ? "Vous êtes sur liste d'attente"
                           : isCoInstructor
                             ? "Vous êtes coencadrant(e) de cette sortie"
                             : "Vous êtes inscrit(e) à cette sortie"}
                       </span>
                     </div>
+                    {needsAcceptance && (
+                      <div className="space-y-3">
+                        <p className="text-sm">
+                          Votre place sera confirmée (ou mise en liste d'attente si la sortie est complète) après acceptation de l'avertissement.
+                        </p>
+                        <ExternalTermsCheckbox outing={outing} checked={termsAccepted} onCheckedChange={setTermsAccepted} />
+                        <Button
+                          variant="ocean"
+                          className="w-full"
+                          onClick={handleAcceptTerms}
+                          disabled={!termsAccepted || createReservation.isPending}
+                        >
+                          {createReservation.isPending ? "Confirmation..." : "Accepter et confirmer ma place"}
+                        </Button>
+                      </div>
+                    )}
+                    {userReservation && <ExternalPaymentBlock outing={outing} reservation={userReservation} />}
                     <AlertDialog>
                       <AlertDialogTrigger asChild>
                         <Button variant="outline" className="w-full gap-2">
@@ -469,7 +520,8 @@ const OutingView = () => {
                         <AlertDialogHeader>
                           <AlertDialogTitle>Annuler votre inscription ?</AlertDialogTitle>
                           <AlertDialogDescription>
-                            Vous pouvez vous réinscrire plus tard si des places sont disponibles.
+                            {externalCancellationNotice(outing, userReservation?.payment_status) ??
+                              "Vous pouvez vous réinscrire plus tard si des places sont disponibles."}
                           </AlertDialogDescription>
                         </AlertDialogHeader>
                         <AlertDialogFooter>
@@ -638,6 +690,10 @@ const OutingView = () => {
                       )}
                     </div>
 
+                    {isExternal && (
+                      <ExternalTermsCheckbox outing={outing} checked={termsAccepted} onCheckedChange={setTermsAccepted} />
+                    )}
+
                     {ownLicenseMissing && (
                       <p className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
                         Une licence active est requise pour vous inscrire. Déposez votre licence depuis votre profil, rubrique « Ma licence ».
@@ -647,7 +703,7 @@ const OutingView = () => {
                       variant="ocean"
                       className="w-full gap-2"
                       onClick={handleRegister}
-                      disabled={createReservation.isPending}
+                      disabled={createReservation.isPending || (isExternal && !termsAccepted)}
                     >
                       <UserPlus className="h-4 w-4" />
                       {createReservation.isPending
@@ -662,7 +718,8 @@ const OutingView = () => {
             </Card>
           )}
 
-          {/* Fiche Sécurité - Available to all */}
+          {/* Fiche Sécurité - Available to all (documents du club : sans objet pour un prestataire) */}
+          {!isExternal && (
           <Card className="shadow-card mb-6">
             <CardContent className="pt-6 space-y-3">
               <Button
@@ -682,6 +739,7 @@ const OutingView = () => {
               </Button>
             </CardContent>
           </Card>
+          )}
 
           {/* En cas d'accident — encadrants uniquement */}
           {isEncadrant && (
@@ -723,14 +781,15 @@ const OutingView = () => {
                   {sortedConfirmed.map((reservation) => {
                     const profile = reservation.profile;
                     const initials = profile ? `${profile.first_name?.[0] ?? ""}${profile.last_name?.[0] ?? ""}` : "?";
-                    const isOrg = reservation.user_id === organizerId;
+                    const isReferent = isExternal && reservation.user_id === organizerId;
+                    const isOrg = !isExternal && reservation.user_id === organizerId;
                     const isCoInstr = coInstructorIds.has(reservation.user_id);
                     const levelInfo = apneaLevelMap.get(profile?.apnea_level ?? "");
                     // Encadrant marker = team membership (organizer, co-encadrant, or
                     // member_status "Encadrant"), NOT merely holding an instructor-level
                     // diving qualification (e.g. a BPJEPS holder who is a simple member).
-                    const isInstructor = isOrg || isCoInstr || profile?.member_status === "Encadrant";
-                    const depth = !isInstructor ? extractDepth(levelInfo?.prerogatives ?? null) : null;
+                    const isInstructor = !isExternal && (isOrg || isCoInstr || profile?.member_status === "Encadrant");
+                    const depth = !isExternal && !isInstructor ? extractDepth(levelInfo?.prerogatives ?? null) : null;
 
                     return (
                       <div
@@ -767,6 +826,9 @@ const OutingView = () => {
                             <p className="font-medium text-foreground truncate">
                               {formatFullName(profile?.first_name, profile?.last_name)}
                             </p>
+                            {isReferent && (
+                              <Badge variant="outline" className="text-[10px] px-1.5 py-0">Référent club</Badge>
+                            )}
                             {isOrg && (
                               <Badge className="bg-amber-500 text-white text-[10px] px-1.5 py-0">Organisateur</Badge>
                             )}

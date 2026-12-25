@@ -55,7 +55,8 @@ Authorization: Bearer <jwt>
    - `registration` → sujet `✅ Inscription confirmée : <titre>`
    - `waitlist` → sujet `⏳ Liste d'attente : <titre>`
    - `cancellation` → sujet `❌ Désinscription : <titre>`
-5. Appelle l'API Brevo (`POST /v3/smtp/email`)
+5. Sortie prestataire : avertissement, lien HelloAsso (inscrit confirmé seulement) et alerte au référent si un participant « Réglé » annule
+6. Appelle l'API Brevo (`POST /v3/smtp/email`)
 
 ### Appelé depuis
 
@@ -78,7 +79,8 @@ Authorization: Bearer <jwt>
 
 {
   "outingId": "uuid",
-  "type": "cancellation" | "reminder",
+  "type": "cancellation" | "reminder" | "removal" | "external_acceptance",
+  "targetUserId": "uuid (removal et external_acceptance)",
   "reason": "string (optionnel, pour annulation)"
 }
 ```
@@ -104,6 +106,8 @@ Authorization: Bearer <jwt>
 3. Envoie un email Brevo à chaque inscrit
 4. Si `type === "cancellation"` : update toutes les réservations → `annulé`
 5. Si `type === "reminder"` : update `outings.reminder_sent = true`
+6. `external_acceptance` : invite un participant ajouté par le référent à accepter l'avertissement d'une sortie prestataire
+7. Annulation d'une sortie prestataire : le référent reçoit la liste des règlements à rembourser
 
 ### Appelé depuis
 

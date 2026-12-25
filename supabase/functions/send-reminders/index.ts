@@ -42,6 +42,55 @@ async function sendEmail(to: string, toName: string, subject: string, html: stri
   return { success: true, messageId: data.messageId };
 }
 
+const escapeHtml = (value: unknown) =>
+  String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+
+// Colonne `date` : formatée en UTC pour ne pas changer de jour
+const dayFr = (date: string) =>
+  new Date(`${date}T00:00:00Z`).toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+
+const priceFr = (price: unknown) =>
+  Number(price).toLocaleString("fr-FR", { style: "currency", currency: "EUR" });
+
+// Sortie prestataire : même texte que src/lib/externalOuting.ts (à modifier ensemble)
+function externalDisclaimerHtml(outing: any): string {
+  const provider = escapeHtml(outing.provider_name || "un prestataire externe");
+  return `
+    <div style="border:2px solid #ea580c;background:#fff7ed;padding:12px 16px;margin:16px 0;">
+      <p><strong>⚠️ SORTIE PRESTATAIRE EXTERNE</strong></p>
+      <p><strong>Sortie organisée et encadrée par ${provider}. Team Oxygen n'assure ni l'encadrement ni la sécurité. Cette sortie n'est pas couverte par l'assurance de l'association. Vérifiez vos garanties personnelles et celles du prestataire.</strong></p>
+      ${Number(outing.price_per_person ?? 0) > 0 ? `<p>Le règlement est collecté par Team Oxygen via HelloAsso pour le compte de ${provider}, qui reste seul responsable de l'encadrement et de la sécurité.</p>` : ""}
+      <p>La licence et l'assurance FSGT sont exigées par le règlement du club pour s'inscrire. Cela ne signifie pas qu'elles couvrent cette sortie.</p>
+    </div>`;
+}
+
+// Rappel de règlement d'un participant confirmé (chaîne vide si rien à régler)
+function externalPaymentHtml(outing: any, paymentStatus: string | null, link: string | null): string {
+  const price = Number(outing.price_per_person ?? 0);
+  if (!(price > 0) || paymentStatus === "regle" || paymentStatus === "rembourse") return "";
+  return `
+    <h2>💳 Règlement</h2>
+    <p><strong>À régler : ${priceFr(price)}</strong>${outing.payment_deadline ? ` avant le ${dayFr(outing.payment_deadline)}` : ""}</p>
+    ${link
+      ? `<p><a href="${escapeHtml(link)}" style="display:inline-block;background:#0A3A49;color:#ffffff;padding:10px 18px;border-radius:6px;text-decoration:none;">Régler sur HelloAsso</a></p>
+         <p>Si vous venez de régler, ignorez ce message : le statut est mis à jour manuellement par le référent club.</p>`
+      : "<p>Le lien de paiement sera communiqué par le référent club.</p>"}`;
+}
+
+async function getPaymentLink(supabase: any, outingId: string): Promise<string | null> {
+  const { data } = await supabase
+    .from("outing_payment_links")
+    .select("helloasso_url")
+    .eq("outing_id", outingId)
+    .maybeSingle();
+  return data?.helloasso_url ?? null;
+}
+
 const dateFr = (iso: string) =>
   new Date(iso).toLocaleDateString("fr-FR", {
     weekday: "long",
@@ -200,8 +249,9 @@ const handler = async (req: Request): Promise<Response> => {
               <h1>Licence à fournir</h1>
               <p>Bonjour ${profile.first_name},</p>
               <p>Vous êtes inscrit(e) à la sortie <strong>${outing.title}</strong> (${when}).</p>
+              ${outing.is_external ? externalDisclaimerHtml(outing) : ""}
               <p><strong>Une licence à jour est indispensable pour participer.</strong> Votre licence n'est pas à jour dans l'application (fichier non déposé ou date de validité dépassée).</p>
-              <p>Merci de la déposer dès maintenant depuis votre profil, rubrique « Ma licence ». Sans licence valide, l'accès à l'eau pourra vous être refusé.</p>
+              <p>Merci de la déposer dès maintenant depuis votre profil, rubrique « Ma licence ». ${outing.is_external ? "" : "Sans licence valide, l'accès à l'eau pourra vous être refusé."}</p>
               <p>L'équipe Team Oxygen</p>
             `
           );
@@ -273,6 +323,7 @@ const handler = async (req: Request): Promise<Response> => {
         .select(`
           id,
           user_id,
+          payment_status,
           profile:profiles(email, first_name, last_name)
         `)
         .eq("outing_id", outing.id)
@@ -282,6 +333,9 @@ const handler = async (req: Request): Promise<Response> => {
         console.error(`Error fetching reservations for ${outing.id}:`, resError);
         continue;
       }
+
+      const isExternal = outing.is_external === true;
+      const paymentLink = isExternal ? await getPaymentLink(supabase, outing.id) : null;
 
       const dateFormatted = new Date(outing.date_time).toLocaleDateString("fr-FR", {
         weekday: "long",
@@ -324,6 +378,7 @@ const handler = async (req: Request): Promise<Response> => {
                 <li><strong>Lieu :</strong> ${outing.location_details?.name || outing.location}</li>
                 ${outing.location_details?.address ? `<li><strong>Adresse :</strong> ${outing.location_details.address}</li>` : ""}
               </ul>
+              ${isExternal ? externalDisclaimerHtml(outing) + externalPaymentHtml(outing, (reservation as any).payment_status, paymentLink) : `
               <h2>⚠️ Rappels de sécurité AIDA</h2>
               <ul>
                 <li>Ne jamais pratiquer l'apnée seul</li>
@@ -331,9 +386,9 @@ const handler = async (req: Request): Promise<Response> => {
                 <li>Respecter les temps de récupération entre les apnées</li>
                 <li>S'hydrater correctement avant et après la session</li>
                 <li>Signaler tout malaise ou fatigue à l'encadrant</li>
-              </ul>
+              </ul>`}
               <h2>📄 Licence à jour indispensable</h2>
-              <p>Une licence en cours de validité est <strong>obligatoire</strong> pour participer à la sortie. Sans licence à jour, l'accès à l'eau pourra être refusé.</p>
+              <p>Une licence en cours de validité est <strong>obligatoire</strong> pour participer à la sortie. ${isExternal ? "" : "Sans licence à jour, l'accès à l'eau pourra être refusé."}</p>
               ${licenseMissing ? `<p style="color:#b91c1c;"><strong>⚠️ Votre licence n'est pas à jour dans l'application</strong> (fichier non déposé ou date de validité dépassée). Merci de l'ajouter dès maintenant depuis votre profil, rubrique « Ma licence ».</p>` : ""}
               <p>En cas d'empêchement, merci d'annuler votre inscription dès que possible pour libérer une place.</p>
               <p>À demain !</p>

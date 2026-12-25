@@ -311,6 +311,7 @@ const StatsContent = ({ isAdmin }: StatsContentProps) => {
       const { data: outings, error } = await supabase
         .from("outings")
         .select("id, organizer_id, date_time, title")
+        .eq("is_external" as never, false as never) // le référent club n'encadre pas
         .gte("date_time", startOfYear)
         .lte("date_time", endOfYear)
         .lt("date_time", nowIso);

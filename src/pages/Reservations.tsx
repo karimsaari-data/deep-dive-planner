@@ -23,6 +23,22 @@ import { useAuth } from "@/contexts/AuthContext";
 import { Navigate, useNavigate } from "react-router-dom";
 import ParticipantsList from "@/components/participants/ParticipantsList";
 import { cn } from "@/lib/utils";
+import ExternalOutingBadge from "@/components/outings/external/ExternalOutingBadge";
+import { externalCancellationNotice, formatPrice } from "@/lib/externalOuting";
+import type { Outing, Reservation } from "@/hooks/useOutings";
+
+// Colonnes « sortie prestataire » absentes des types auto-générés
+const asOuting = (r: { outing: unknown }) => (r.outing ?? {}) as Outing;
+const isExternal = (r: { outing: unknown }) => asOuting(r).is_external === true;
+
+/** Démarche restant à faire par le participant pour une sortie prestataire */
+const externalAction = (r: { outing: unknown }): "accept" | "pay" | null => {
+  if (!isExternal(r)) return null;
+  const reservation = r as unknown as Reservation;
+  if (reservation.status === "en_attente") return reservation.external_terms_accepted_at ? null : "accept";
+  const unpaid = (reservation.payment_status ?? "a_regler") === "a_regler";
+  return unpaid && Number(asOuting(r).price_per_person ?? 0) > 0 ? "pay" : null;
+};
 
 const Reservations = () => {
   const { user, loading: authLoading } = useAuth();
@@ -119,12 +135,20 @@ const Reservations = () => {
                                 {reservation.outing?.is_staff_only && (
                                   <Badge className="bg-amber-500 text-white text-xs">PRIVÉ STAFF</Badge>
                                 )}
+                                {isExternal(reservation) && <ExternalOutingBadge />}
                                 {reservation.status === "en_attente" && (
                                   <Badge variant="outline" className="border-amber-500 text-amber-600">
-                                    Liste d'attente
+                                    {externalAction(reservation) === "accept" ? "À confirmer" : "Liste d'attente"}
                                   </Badge>
                                 )}
                               </div>
+                              {externalAction(reservation) && (
+                                <p className="mt-2 text-sm font-medium text-orange-700 dark:text-orange-300">
+                                  {externalAction(reservation) === "accept"
+                                    ? "Avertissement à accepter pour confirmer votre place"
+                                    : `À régler : ${formatPrice(asOuting(reservation).price_per_person ?? 0)}`}
+                                </p>
+                              )}
                             </div>
                             <ChevronRight className="h-5 w-5 text-muted-foreground flex-shrink-0" />
                           </div>
@@ -181,7 +205,9 @@ const Reservations = () => {
                             // Override member_status for participants who are co-instructors
                             const participantsWithRoles = (reservation.participants ?? []).map((p) => ({
                               ...p,
-                              member_status: coInstructorIds.has(p.id) ? "Encadrant" : p.member_status,
+                              member_status: isExternal(reservation)
+                                ? null // encadrement assuré par le prestataire
+                                : coInstructorIds.has(p.id) ? "Encadrant" : p.member_status,
                             }));
 
                             // Split confirmed vs waitlisted
@@ -227,7 +253,7 @@ const Reservations = () => {
                                       maxVisible={10}
                                       size="lg"
                                       showNames
-                                      organizerId={reservation.outing?.organizer_id}
+                                      organizerId={isExternal(reservation) ? null : reservation.outing?.organizer_id}
                                     />
                                   </div>
                                 )}
@@ -286,7 +312,9 @@ const Reservations = () => {
                               title: o.title,
                               start: o.date_time,
                               end: o.end_date,
-                              description: o.description,
+                              description: isExternal(reservation)
+                                ? `Sortie encadrée par ${asOuting(reservation).provider_name}, prestataire externe. Non encadrée et non assurée par Team Oxygen.${o.description ? `\n\n${o.description}` : ""}`
+                                : o.description,
                               location: o.location_details?.name || o.location,
                             };
                             return (
@@ -342,6 +370,11 @@ const Reservations = () => {
                             className="w-full mt-2"
                             onClick={(e) => {
                               e.stopPropagation();
+                              const notice = externalCancellationNotice(
+                                asOuting(reservation),
+                                (reservation as unknown as Reservation).payment_status
+                              );
+                              if (notice && !window.confirm(`Annuler votre inscription ?\n\n${notice}`)) return;
                               cancelReservation.mutate(reservation.outing_id);
                             }}
                             disabled={cancelReservation.isPending}

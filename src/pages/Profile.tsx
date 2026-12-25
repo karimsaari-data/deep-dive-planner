@@ -217,19 +217,19 @@ const Profile = () => {
   })();
 
   // Fetch current year outing count for fish level
-  const { data: outingsCount = 0, isFetched: outingsFetched } = useQuery({
+  const { data: outingsCounts, isFetched: outingsFetched } = useQuery({
     queryKey: ["profile-outings-count", user?.id],
     queryFn: async () => {
-      if (!user) return 0;
+      if (!user) return { total: 0, external: 0 };
       const year = new Date().getFullYear();
       const startOfYear = `${year}-01-01T00:00:00`;
       const endOfYear = `${year}-12-31T23:59:59`;
       const nowIso = new Date().toISOString();
 
       // Regular reservations
-      const { count: reservCount } = await supabase
+      const { data: presences } = await supabase
         .from("reservations")
-        .select("outing:outings!inner(date_time)", { count: "exact", head: true })
+        .select("outing:outings!inner(date_time, is_external)")
         .eq("user_id", user.id)
         .eq("status", "confirmé")
         .eq("is_present", true)
@@ -258,10 +258,15 @@ const Profile = () => {
         }
       }
 
-      return (reservCount || 0) + histCount;
+      const rows = (presences ?? []) as unknown as { outing: { is_external: boolean } }[];
+      return {
+        total: rows.length + histCount,
+        external: rows.filter((r) => r.outing.is_external).length,
+      };
     },
     enabled: !!user,
   });
+  const outingsCount = outingsCounts?.total ?? 0;
 
   const form = useForm<ProfileData>({
     resolver: zodResolver(profileSchema),
@@ -500,7 +505,7 @@ const Profile = () => {
               </div>
 
               {/* Fish level card */}
-              <FishLevelCard outingsCount={outingsCount} userId={user?.id} ready={outingsFetched} />
+              <FishLevelCard outingsCount={outingsCount} externalCount={outingsCounts?.external ?? 0} userId={user?.id} ready={outingsFetched} />
 
               {/* Read-only info from directory */}
               {directoryProfile && (
