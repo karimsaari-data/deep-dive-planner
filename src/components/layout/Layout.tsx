@@ -2,6 +2,7 @@ import { ReactNode } from "react";
 import { Mail } from "lucide-react";
 import Header from "./Header";
 import LicenseReminderBanner from "./LicenseReminderBanner";
+import NewYearDialog from "./NewYearDialog";
 import { usePhotoReminder } from "@/hooks/usePhotoReminder";
 interface LayoutProps {
   children: ReactNode;
@@ -13,6 +14,7 @@ const Layout = ({
   return <div className="flex min-h-screen flex-col bg-background">
       <Header />
       <LicenseReminderBanner />
+      <NewYearDialog />
       <main className="flex-1">{children}</main>
       <footer className="border-t border-border/50 bg-card/50 py-6">
         <div className="container mx-auto flex flex-wrap items-center justify-center gap-x-1.5 px-4 text-center text-sm text-muted-foreground">
