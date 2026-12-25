@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
-import type { PaymentStatus } from "@/lib/externalOuting";
+import { toPhotoThumbnail, type PaymentStatus } from "@/lib/externalOuting";
 
 // Tables et RPC absentes des types auto-générés (types.ts non éditable à la main)
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -19,6 +19,8 @@ export interface ExternalProvider {
   is_active: boolean;
   /** Participation par adhérent proposée par défaut */
   member_price: number;
+  /** Vignette en data URI */
+  photo: string | null;
   rates: ProviderRate[];
 }
 
@@ -43,6 +45,7 @@ export interface ProviderContact {
   phone: string | null;
   email: string | null;
   website: string | null;
+  photo: string | null;
 }
 
 /** Prestataires actifs (lecture réservée au staff et aux encadrants par RLS) */
@@ -52,7 +55,7 @@ export const useExternalProviders = (enabled = true) =>
     queryFn: async () => {
       const { data, error } = await db
         .from("external_providers")
-        .select("id, name, contact_name, phone, email, website, insurance_company, insurance_expiry, is_active, member_price, rates:external_provider_rates(id, label, boat_cost)")
+        .select("id, name, contact_name, phone, email, website, insurance_company, insurance_expiry, is_active, member_price, photo, rates:external_provider_rates(id, label, boat_cost)")
         .eq("is_active", true)
         .order("name");
       if (error) throw error;
@@ -117,6 +120,32 @@ export const useSaveProviderRates = () => {
       toast.error(error.message || "Erreur lors de l'enregistrement des tarifs");
     },
     onSettled: () => queryClient.invalidateQueries({ queryKey: ["external-providers"] }),
+  });
+};
+
+/** Photo du prestataire, affichée aux membres (administrateurs et organisateurs) */
+export const useUpdateProviderPhoto = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async ({ providerId, file }: { providerId: string; file: File | null }) => {
+      const photo = file
+        ? await toPhotoThumbnail(file).catch(() => {
+            throw new Error("Image illisible : utilisez un fichier JPEG, PNG ou WebP");
+          })
+        : null;
+      const { data, error } = await db.from("external_providers").update({ photo }).eq("id", providerId).select("id");
+      if (error) throw error;
+      if (!data?.length) throw new Error("Vous n'êtes pas autorisé à modifier la photo");
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["external-providers"] });
+      queryClient.invalidateQueries({ queryKey: ["outing-provider-contact"] });
+      toast.success("Photo mise à jour");
+    },
+    onError: (error: Error) => {
+      toast.error(error.message || "Erreur lors de la mise à jour de la photo");
+    },
   });
 };
 

@@ -3,7 +3,8 @@ import { Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { useSaveProviderRates, type ExternalProvider } from "@/hooks/useExternalOutings";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { useSaveProviderRates, useUpdateProviderPhoto, type ExternalProvider } from "@/hooks/useExternalOutings";
 import { parsePrice } from "@/lib/externalOuting";
 
 interface ExternalRatesEditorProps {
@@ -14,9 +15,10 @@ interface ExternalRatesEditorProps {
 const isAmount = (value: string) => /^\d{1,5}([.,]\d{1,2})?$/.test(value.trim());
 const toInput = (value: number) => String(value).replace(".", ",");
 
-/** Participation fixe des adhérents et coût du bateau par départ. */
+/** Photo, participation fixe des adhérents et coût du bateau par départ. */
 const ExternalRatesEditor = ({ provider, onSaved }: ExternalRatesEditorProps) => {
   const saveRates = useSaveProviderRates();
+  const updatePhoto = useUpdateProviderPhoto();
   const [memberPrice, setMemberPrice] = useState(toInput(provider.member_price));
   const [rows, setRows] = useState<{ id?: string; label: string; cost: string }[]>(
     provider.rates.map((r) => ({ id: r.id, label: r.label, cost: toInput(r.boat_cost) }))
@@ -43,6 +45,31 @@ const ExternalRatesEditor = ({ provider, onSaved }: ExternalRatesEditorProps) =>
 
   return (
     <div className="space-y-3 rounded-md border border-dashed p-3">
+      <div className="flex items-center gap-3">
+        <Avatar className="h-14 w-14">
+          <AvatarImage src={provider.photo ?? undefined} alt={`Photo de ${provider.name}`} className="object-cover" />
+          <AvatarFallback>{provider.name.charAt(0).toUpperCase()}</AvatarFallback>
+        </Avatar>
+        <div className="min-w-0 flex-1 space-y-1">
+          <Label htmlFor="provider-photo">Photo du prestataire (visible des membres)</Label>
+          <Input
+            id="provider-photo"
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            disabled={updatePhoto.isPending}
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) updatePhoto.mutate({ providerId: provider.id, file });
+              e.target.value = "";
+            }}
+          />
+        </div>
+        {provider.photo && (
+          <Button type="button" variant="ghost" size="icon" title="Retirer la photo" disabled={updatePhoto.isPending} onClick={() => updatePhoto.mutate({ providerId: provider.id, file: null })}>
+            <Trash2 className="h-4 w-4" />
+          </Button>
+        )}
+      </div>
       <div className="space-y-1">
         <Label htmlFor="rates-member-price">Participation par adhérent (€), par défaut pour les nouvelles sorties</Label>
         <Input id="rates-member-price" inputMode="decimal" className="max-w-[140px]" value={memberPrice} onChange={(e) => setMemberPrice(e.target.value)} />
